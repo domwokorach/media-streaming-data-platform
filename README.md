@@ -1,6 +1,6 @@
 # Media Streaming Data Platform
 
-An independent platform-engineering portfolio project for synthetic digital-media viewing events. Demonstrates software engineering, data products, infrastructure as code, automation, security and operational ownership. Inspired by the challenges of streaming analytics; not affiliated with ITV and not a description of its internal systems.
+An independent platform-engineering portfolio project for synthetic digital-media viewing events. Demonstrates software engineering, data products, infrastructure as code, automation, security and operational ownership. Inspired by the challenges of streaming analytics; not affiliated with and not a description of its internal systems.
 
 ## Quick start — no cloud account required
 
