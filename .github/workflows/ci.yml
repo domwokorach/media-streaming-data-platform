@@ -15,6 +15,7 @@ jobs:
       - run: pip install -e '.[dev]'
       - run: make lint test demo
       - run: docker build -t media-platform:ci .
+      - run: docker build -f Dockerfile.dashboard -t media-platform-dashboard:ci .
   terraform:
     runs-on: ubuntu-latest
     defaults:
