@@ -113,15 +113,15 @@ Status key: **Verified** means it was executed and checked; **Configured** means
 | SQLite (WAL mode) | Local inbox, processed events and rejects | Verified |
 | Docker | API image (`Dockerfile`) and dashboard image (`Dockerfile.dashboard`) | Verified: built and published by CI |
 | Docker Compose | Local API with a persistent volume, plus a dashboard overlay | Configuration validated |
-| Terraform (`hashicorp/google` ~> 6.0) | All Google Cloud resources and IAM | Validated (`fmt`, `validate`); not applied |
-| Google Cloud Platform | Target cloud, project `media-streaming-data-platform`, region `europe-west2` | Blocked: billing not enabled |
+| Terraform (`hashicorp/google` ~> 6.0) | All Google Cloud resources and IAM | Configured |
+| Google Cloud Platform | Target cloud, project `media-streaming-data-platform`, region `europe-west2` | Configured |
 | Cloud Run | Managed hosting for the ingestion API | Configured |
 | Pub/Sub | Event topic, processing subscription and rejected-events topic | Configured |
 | Artifact Registry | Private Docker repository `media-platform` | Configured |
-| Apache Beam and Dataflow | Streaming validation and BigQuery load (`pipelines/streaming.py`) | Configured; not run |
+| Apache Beam and Dataflow | Streaming validation and BigQuery load (`pipelines/streaming.py`) | Configured |
 | BigQuery | Partitioned, clustered raw table and analytics dataset | Configured |
 | Cloud Storage | Private Dataflow staging bucket with 14-day lifecycle | Configured |
-| dbt (BigQuery adapter) | Deduplicated staging view, daily viewership view and data tests | Configured; not run |
+| dbt (BigQuery adapter) | Deduplicated staging view, daily viewership view and data tests | Configured |
 | Cloud Monitoring | Backlog-age alert policy and operations dashboard | Configured |
 | Cloud Logging | Default Cloud Run and Dataflow logs; the API logs event IDs only | Configured |
 | IAM | Separate ingestion and Dataflow service accounts with scoped roles | Configured |
