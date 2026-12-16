@@ -1,0 +1,88 @@
+"""Read-only local analytics queries; never initialise or modify the event store."""
+import json
+import sqlite3
+from contextlib import closing, contextmanager
+from pathlib import Path
+from urllib.error import URLError
+from urllib.request import urlopen
+
+
+@contextmanager
+def reader(path: str):
+    file = Path(path).expanduser().resolve()
+    if not file.is_file():
+        yield None
+        return
+    with closing(sqlite3.connect(file.as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("BEGIN")  # One consistent snapshot for the dashboard.
+        tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if not {"inbox", "viewing_events", "rejected_events"}.issubset(tables):
+            yield None
+        else:
+            yield db
+
+
+def filters(path: str) -> dict:
+    with reader(path) as db:
+        if db is None:
+            return {"regions": [], "devices": []}
+        return {
+            "regions": [r[0] for r in db.execute("SELECT DISTINCT region FROM viewing_events ORDER BY region")],
+            "devices": [r[0] for r in db.execute("SELECT DISTINCT device_type FROM viewing_events ORDER BY device_type")],
+        }
+
+
+def snapshot(path: str, region: str | None = None, device: str | None = None) -> dict:
+    """Aggregate processed events. Queue and rejection counts are always platform-wide."""
+    result = {
+        "ready": False, "events": 0, "viewers": 0, "watch_seconds": 0, "errors": 0,
+        "ads": 0, "latest_event": None, "pending": 0, "rejected": 0,
+        "programmes": [], "devices": [], "regions": [], "timeline": [], "recent": [],
+    }
+    clauses, params = [], []
+    if region is not None:
+        clauses.append("region = ?")
+        params.append(region)
+    if device is not None:
+        clauses.append("device_type = ?")
+        params.append(device)
+    where = " WHERE " + " AND ".join(clauses) if clauses else ""
+    with reader(path) as db:
+        if db is None:
+            return result
+        result["ready"] = True
+        result.update(dict(db.execute("""SELECT COUNT(*) AS events,
+            COUNT(DISTINCT CASE WHEN event_type='playback_started' THEN viewer_id END) AS viewers,
+            COALESCE(SUM(CASE WHEN event_type='playback_ended' THEN watch_seconds ELSE 0 END),0) AS watch_seconds,
+            COUNT(CASE WHEN event_type='playback_error' THEN 1 END) AS errors,
+            COUNT(CASE WHEN event_type='ad_impression' THEN 1 END) AS ads,
+            MAX(timestamp) AS latest_event FROM viewing_events""" + where, params).fetchone()))
+        result["pending"] = db.execute("SELECT COUNT(*) FROM inbox").fetchone()[0]
+        result["rejected"] = db.execute("SELECT COUNT(*) FROM rejected_events").fetchone()[0]
+        result["programmes"] = [dict(r) for r in db.execute("""SELECT programme_id AS programme,
+            COUNT(*) AS events,
+            COUNT(DISTINCT CASE WHEN event_type='playback_started' THEN viewer_id END) AS viewers,
+            SUM(CASE WHEN event_type='playback_ended' THEN watch_seconds ELSE 0 END) AS watch_seconds
+            FROM viewing_events""" + where + " GROUP BY programme_id ORDER BY viewers DESC, programme LIMIT 20", params)]
+        for key, column in (("devices", "device_type"), ("regions", "region")):
+            result[key] = [dict(r) for r in db.execute(
+                f"SELECT {column} AS category, COUNT(*) AS events FROM viewing_events" + where
+                + f" GROUP BY {column} ORDER BY events DESC, category LIMIT 20", params)]
+        # Most recent 60 distinct event-time minute buckets, displayed chronologically.
+        result["timeline"] = [dict(r) for r in db.execute("""SELECT substr(timestamp,1,16) AS minute,
+            COUNT(*) AS events, COUNT(CASE WHEN event_type='playback_error' THEN 1 END) AS errors
+            FROM viewing_events""" + where + " GROUP BY minute ORDER BY minute DESC LIMIT 60", params)][::-1]
+        result["recent"] = [dict(r) for r in db.execute("""SELECT timestamp, programme_id, event_type,
+            device_type, region, watch_seconds FROM viewing_events""" + where
+            + " ORDER BY timestamp DESC, event_id DESC LIMIT 25", params)]
+    return result
+
+
+def api_healthy(base_url: str) -> bool:
+    """Probe API liveness, not pipeline health or a measured availability SLO."""
+    try:
+        with urlopen(base_url.rstrip("/") + "/healthz", timeout=2) as response:
+            return response.status == 200 and json.load(response).get("status") == "ok"
+    except (OSError, URLError, ValueError, AttributeError):
+        return False

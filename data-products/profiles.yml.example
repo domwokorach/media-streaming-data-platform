@@ -1,0 +1,10 @@
+media_analytics:
+  target: dev
+  outputs:
+    dev:
+      type: bigquery
+      method: oauth
+      project: "{{ env_var('GCP_PROJECT') }}"
+      dataset: media_analytics
+      location: "{{ env_var('GCP_REGION', 'europe-west2') }}"
+      threads: 2

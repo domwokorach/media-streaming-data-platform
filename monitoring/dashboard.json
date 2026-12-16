@@ -1,0 +1,12 @@
+{
+  "displayName": "Media platform operations",
+  "mosaicLayout": {
+    "columns": 12,
+    "tiles": [
+      {"xPos": 0, "yPos": 0, "width": 6, "height": 4, "widget": {"title": "Oldest unacked message (seconds)", "xyChart": {"dataSets": [{"timeSeriesQuery": {"timeSeriesFilter": {"filter": "metric.type=\"pubsub.googleapis.com/subscription/oldest_unacked_message_age\" AND resource.type=\"pubsub_subscription\" AND resource.labels.subscription_id=\"viewing-events-processing\"", "aggregation": {"alignmentPeriod": "60s", "perSeriesAligner": "ALIGN_MAX"}}}, "plotType": "LINE"}]}}},
+      {"xPos": 6, "yPos": 0, "width": 6, "height": 4, "widget": {"title": "Undelivered messages", "xyChart": {"dataSets": [{"timeSeriesQuery": {"timeSeriesFilter": {"filter": "metric.type=\"pubsub.googleapis.com/subscription/num_undelivered_messages\" AND resource.type=\"pubsub_subscription\" AND resource.labels.subscription_id=\"viewing-events-processing\"", "aggregation": {"alignmentPeriod": "60s", "perSeriesAligner": "ALIGN_MAX"}}}, "plotType": "LINE"}]}}},
+      {"xPos": 0, "yPos": 4, "width": 6, "height": 4, "widget": {"title": "Cloud Run request count by response code", "xyChart": {"dataSets": [{"timeSeriesQuery": {"timeSeriesFilter": {"filter": "metric.type=\"run.googleapis.com/request_count\" AND resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"media-ingestion\"", "aggregation": {"alignmentPeriod": "60s", "perSeriesAligner": "ALIGN_RATE", "crossSeriesReducer": "REDUCE_SUM", "groupByFields": ["metric.labels.response_code_class"]}}}, "plotType": "LINE"}]}}},
+      {"xPos": 6, "yPos": 4, "width": 6, "height": 4, "widget": {"title": "Rejected events awaiting review", "xyChart": {"dataSets": [{"timeSeriesQuery": {"timeSeriesFilter": {"filter": "metric.type=\"pubsub.googleapis.com/subscription/num_undelivered_messages\" AND resource.type=\"pubsub_subscription\" AND resource.labels.subscription_id=\"rejected-events-review\"", "aggregation": {"alignmentPeriod": "60s", "perSeriesAligner": "ALIGN_MAX"}}}, "plotType": "LINE"}]}}}
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+services:
+  api:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8080"
+    environment:
+      EVENT_BACKEND: sqlite
+      SQLITE_PATH: /app/var/events.db
+    volumes:
+      - events:/app/var
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+volumes:
+  events:

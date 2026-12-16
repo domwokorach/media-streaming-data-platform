@@ -1,0 +1,5 @@
+project_id = "your-sandbox-project"
+region = "europe-west2"
+# Set after building and pushing the image:
+# container_image = "europe-west2-docker.pkg.dev/your-sandbox-project/media-platform/ingestion@sha256:..."
+# invoker_member = "user:you@example.com"
