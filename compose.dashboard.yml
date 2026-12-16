@@ -1,0 +1,23 @@
+# Extend the existing docker-compose.yml; do not run this file alone.
+services:
+  dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile.dashboard
+    ports:
+      - "127.0.0.1:8501:8501"
+    environment:
+      SQLITE_PATH: /app/var/events.db
+      DASHBOARD_API_URL: http://api:8080
+    volumes:
+      # SQLite WAL may need to create sidecars; queries open the DB in mode=ro.
+      - events:/app/var
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
