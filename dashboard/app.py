@@ -24,7 +24,7 @@ with st.sidebar:
     st.code(DB, language=None)
     st.markdown("**Ingestion API**")
     st.markdown(f"[Interactive API documentation]({API}/docs)")
-    st.caption("Run make generate and make process to add new processed events.")
+    st.caption("Run make generate and make process-docker to add new processed events.")
 
 
 @st.fragment(run_every=5 if auto else None)
@@ -49,7 +49,7 @@ def render_dashboard():
     st.caption("Audience metrics reflect selected filters and all stored history, not concurrent viewers or real customer data.")
 
     if not data["ready"]:
-        st.info("No local database yet. Start the API and run `make generate` followed by `make process` in another terminal. `make demo` uses a temporary database and deletes it.")
+        st.info("No local database yet. Start the API and run `make generate` followed by `make process` (or `make process-docker` when running in Docker) in another terminal. `make demo` uses a temporary database and deletes it.")
     elif not data["events"]:
         st.info("No processed events match these filters. Generate and process events, or select all regions and devices.")
     else:
@@ -88,7 +88,7 @@ def render_dashboard():
     share = 100 * data["errors"] / data["events"] if data["events"] else None
     d.metric("Error event share", f"{share:.1f}%" if share is not None else "—")
     if data["pending"]:
-        st.warning("Events are waiting in the inbox. Run `make process` to drain the local queue.")
+        st.warning("Events are waiting in the inbox. Run `make process` (or `make process-docker` when running in Docker) to drain the local queue.")
     st.caption("Queue and rejection counts are platform-wide. Error event share is not a playback failure rate. API liveness does not establish availability or pipeline health.")
     st.caption(f"Latest selected event (UTC): {data['latest_event'] or 'No events'} · Refreshed: {datetime.now(timezone.utc):%H:%M:%S} UTC")
 

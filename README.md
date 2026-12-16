@@ -16,7 +16,7 @@ make demo
 
 The demo starts a loopback FastAPI server on port 8765, generates 100 synthetic events, processes them into SQLite, prints an analytical report and removes its temporary database. Override `DEMO_PORT` if necessary. The interactive API documentation is at `/docs` while the server is running.
 
-For persistent local development, run `make run` in one terminal, then `make generate`, `make process`, and `make analytics` in another. The database is `var/events.db` (ignored by Git). `make process` drains up to 1,000 events per invocation. Local SQL is a lightweight demo; the cloud data product is dbt and BigQuery.
+For persistent local development, run `make run` in one terminal, then `make generate`, `make process`, and `make analytics` in another. The database is `var/events.db` (ignored by Git). `make process` drains up to 1,000 events per invocation. If the API runs in Docker (`make docker-up`), use `make process-docker` instead, because the containers keep their database in a Docker volume rather than `var/events.db`. Local SQL is a lightweight demo; the cloud data product is dbt and BigQuery.
 
 ### Docker alternative
 

@@ -1,4 +1,4 @@
-.PHONY: install test lint run generate process analytics docker-up docker-down infra-validate demo
+.PHONY: install test lint run generate process process-docker analytics docker-up docker-down infra-validate demo
 install:
 	python -m pip install -e '.[dev]'
 test:
@@ -11,6 +11,8 @@ generate:
 	python event-generator/generate.py --count 100
 process:
 	python -m pipelines.local_worker
+process-docker:
+	docker compose exec -T api python -m pipelines.local_worker
 analytics:
 	python -m scripts.analytics
 docker-up:

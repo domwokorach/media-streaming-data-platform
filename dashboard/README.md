@@ -4,7 +4,7 @@ Run these commands from the repository root with the existing Python 3.11–3.13
 
 1. Install: `python -m pip install -r dashboard/requirements.txt`.
 2. Terminal 1: `make run` (or the existing Uvicorn command on port 8000).
-3. Terminal 2: `make generate` then `make process` to populate `var/events.db`.
+3. Terminal 2: `make generate` then `make process` to populate `var/events.db`. When the API and dashboard run in Docker, use `make process-docker` instead; it drains the inbox in the container's volume, which `make process` does not touch.
 4. Terminal 2: `python -m streamlit run dashboard/app.py --server.address 127.0.0.1 --server.port 8501`.
 5. Open http://127.0.0.1:8501. Enable auto-refresh if desired. To add more events, run the generator and processor again in a third terminal.
 
