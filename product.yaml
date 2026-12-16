@@ -1,0 +1,35 @@
+apiVersion: platform/v1
+kind: DataProduct
+
+metadata:
+  name: audience-analytics
+  owner: data-engineering
+  domain: media-streaming
+  description: Audience viewing analytics
+
+spec:
+  environment: dev
+  region: europe-west2
+
+  infrastructure:
+    bigquery:
+      dataset: audience_analytics
+      retention_days: 30
+
+    pubsub:
+      topic: audience-events
+
+  governance:
+    classification: internal
+    contains_personal_data: false
+
+  monitoring:
+    enabled: true
+    freshness_target_minutes: 5
+    availability_target: 99.9
+
+  access:
+    readers:
+      - data-analysts
+    writers:
+      - data-engineers

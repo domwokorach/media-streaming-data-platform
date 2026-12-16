@@ -13,7 +13,7 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install -e '.[dev]'
-      - run: make lint test demo
+      - run: make lint test demo validate-products
       - run: docker build -t media-platform:ci .
       - run: docker build -f Dockerfile.dashboard -t media-platform-dashboard:ci .
   terraform:

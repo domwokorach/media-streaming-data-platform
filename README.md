@@ -1,101 +1,525 @@
 # Media Streaming Data Platform
 
-An independent platform-engineering portfolio project for synthetic digital-media viewing events. Demonstrates software engineering, data products, infrastructure as code, automation, security and operational ownership. Inspired by the challenges of streaming analytics; not affiliated with and not a description of its internal systems.
+[![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3776AB?logo=python&logoColor=white)](pyproject.toml)
+[![Licence: MIT](https://img.shields.io/github/license/domwokorach/media-streaming-data-platform)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/domwokorach/media-streaming-data-platform?include_prereleases&sort=semver)](https://github.com/domwokorach/media-streaming-data-platform/releases)
+[![CI](https://github.com/domwokorach/media-streaming-data-platform/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/domwokorach/media-streaming-data-platform/actions/workflows/ci.yml)
+[![Publish containers](https://github.com/domwokorach/media-streaming-data-platform/actions/workflows/publish-containers.yml/badge.svg?branch=master)](https://github.com/domwokorach/media-streaming-data-platform/actions/workflows/publish-containers.yml)
+[![Docker](https://img.shields.io/badge/Docker-containerised-2496ED?logo=docker&logoColor=white)](#docker-containerisation)
+[![Terraform](https://img.shields.io/badge/Terraform-%3E%3D1.6-7B42BC?logo=terraform&logoColor=white)](infrastructure/)
+[![Google Cloud](https://img.shields.io/badge/Google%20Cloud-europe--west2-4285F4?logo=googlecloud&logoColor=white)](#google-cloud-deployment)
+[![GHCR](https://img.shields.io/badge/GHCR-container%20images-181717?logo=github)](#github-container-registry)
 
-## Quick start — no cloud account required
+A cloud-native, event-driven, containerised data platform for synthetic media streaming audience events. It ingests viewing events through a validated FastAPI service, processes them into analytical data products and presents them on a Streamlit dashboard. It runs fully on a laptop or in Google Cloud Shell without a cloud account, and it includes Terraform for an optional Google Cloud deployment.
 
-Requires Python 3.11–3.13, Bash, curl and (optionally) Make. On macOS/Linux:
+> **Independent portfolio project.** This repository was built by an individual engineer to demonstrate platform and software engineering practice. It is inspired by general media streaming requirements. It is not affiliated with, endorsed by or representative of ITV or any other broadcaster, and it contains no proprietary infrastructure, data or branding. All viewing data is synthetic.
+
+## Contents
+
+- [Project introduction](#project-introduction)
+- [Business use cases](#business-use-cases)
+- [Technology stack](#technology-stack)
+- [System architecture](#system-architecture)
+- [Repository structure](#repository-structure)
+- [Getting started](#getting-started)
+- [Application endpoints](#application-endpoints)
+- [Docker containerisation](#docker-containerisation)
+- [GitHub Container Registry](#github-container-registry)
+- [Google Cloud deployment](#google-cloud-deployment)
+- [Testing and quality assurance](#testing-and-quality-assurance)
+- [CI/CD](#cicd)
+- [Engineering coverage summary](#engineering-coverage-summary)
+- [Troubleshooting](#troubleshooting)
+- [Roadmap](#roadmap)
+- [Documentation](#documentation)
+- [Licence](#licence)
+- [Maintainer](#maintainer)
+
+## Project introduction
+
+### Business problem
+
+Streaming services generate high volumes of small, independent events: playback starts and ends, errors and advertisement impressions. Product, content, advertising and operations teams need these events turned into trustworthy, timely aggregates. Raw events arrive out of order, can be duplicated by client retries and can be malformed. The platform has to accept events reliably, reject bad data without leaking it, deduplicate and publish well-defined data products.
+
+### Engineering objectives
+
+- Accept events through a versioned, validated contract and acknowledge them only after they are durably stored or published.
+- Keep local development free, fast and reproducible, with the same contract as the cloud path.
+- Describe all cloud infrastructure as code, with least-privilege service accounts.
+- Deliver events at least once and deduplicate explicitly using immutable event IDs.
+- Automate linting, testing, image builds and image publishing in CI.
+- Be honest about what is verified, what is configured and what is planned.
+
+### Scope
+
+| In scope | Out of scope |
+| --- | --- |
+| Synthetic event generation, HTTP ingestion and schema validation | Real viewer data or personal information |
+| Local SQLite processing, analytics and Streamlit dashboard | Production operation or availability guarantees |
+| Terraform for Pub/Sub, Dataflow, BigQuery, Cloud Run, IAM and monitoring | Multi-region disaster recovery |
+| dbt data products and data tests | Realistic viewer session modelling |
+| CI, container builds and GHCR publishing | Automated cloud deployment (deliberately manual) |
+
+### Key capabilities
+
+- **Validated ingestion:** `POST /v1/events` accepts a strict Pydantic v2 contract (`schema_version` 1, unknown fields rejected, timezone-aware UTC timestamps).
+- **Interchangeable publishers:** a durable SQLite inbox locally, or Google Cloud Pub/Sub in the cloud, selected by `EVENT_BACKEND`.
+- **Idempotent processing:** the local worker drains the inbox atomically. Primary keys make replays harmless, and invalid payloads go to a `rejected_events` table.
+- **Streaming pipeline:** an Apache Beam job reads Pub/Sub, validates, writes to BigQuery and routes rejects to a sanitised topic.
+- **Data products:** dbt views deduplicate raw events and build daily programme viewership with data tests.
+- **Dashboard:** a read-only Streamlit dashboard with region and device filters and an API liveness check.
+- **Infrastructure as code:** Terraform provisions all Google Cloud resources, IAM bindings, an alert policy and a dashboard.
+- **Automation:** GitHub Actions lints, tests, runs the demo, builds both images, validates Terraform and publishes images to GHCR.
+
+### Target users and stakeholders
+
+| Stakeholder | Interest |
+| --- | --- |
+| Data analysts and data scientists | Daily programme viewership, engagement and error data products |
+| Data engineers | Event contract, pipeline, deduplication and dbt models |
+| Platform engineers | Infrastructure as code, CI/CD, containers, IAM and observability |
+| Product and advertising teams | Popularity, watch time and advertisement impression trends |
+| Reviewers and hiring managers | Evidence of engineering practice across the stack |
+
+## Business use cases
+
+All use cases are served by synthetic data. "Local" means the SQLite path and Streamlit dashboard; "Cloud" means the dbt model `daily_viewership` in BigQuery, which is configured but not yet deployed.
+
+| Use case | How it is supported | Where |
+| --- | --- | --- |
+| Television audience analytics | Distinct viewer IDs with a `playback_started` event, per programme | Local and cloud |
+| Programme popularity | Playback starts and events per `programme_id` | Local and cloud |
+| Audience engagement | Starts, watch time and viewer counts per programme | Local and cloud |
+| Viewing duration | Sum of `watch_seconds` on `playback_ended` events | Local and cloud |
+| Advertisement impressions | Count of `ad_impression` events | Local dashboard and cloud |
+| Playback errors | Count and share of `playback_error` events | Local and cloud |
+| Device distribution | `device_type` breakdown and filter (`smart_tv`, `mobile`, `web`, `tablet`) | Local dashboard |
+| Regional viewing statistics | `region` breakdown and filter | Local dashboard |
+| Platform operational monitoring | API liveness locally; Pub/Sub backlog alert and Cloud Monitoring dashboard in the cloud | Local and cloud (cloud not deployed) |
+
+The generator creates independent events rather than realistic sessions, so retention, concurrency and session-level metrics cannot be inferred.
+
+## Technology stack
+
+Status key: **Verified** means it was executed and checked; **Configured** means the code or configuration exists but has not been run against real infrastructure; **Planned** means it is not implemented yet.
+
+| Technology | Purpose | Status |
+| --- | --- | --- |
+| Python 3.11–3.13 (3.12 preferred) | All application, pipeline and tooling code | Verified on 3.12 locally and 3.11 in CI |
+| FastAPI | Ingestion API (`services/ingestion/main.py`) | Verified |
+| Pydantic v2 | Event contract (`services/ingestion/contracts.py`) | Verified |
+| Uvicorn | ASGI server for the API | Verified |
+| Streamlit and pandas | Local analytics dashboard (`dashboard/`) | Verified by tests and container build |
+| SQLite (WAL mode) | Local inbox, processed events and rejects | Verified |
+| Docker | API image (`Dockerfile`) and dashboard image (`Dockerfile.dashboard`) | Verified: built and published by CI |
+| Docker Compose | Local API with a persistent volume, plus a dashboard overlay | Configuration validated |
+| Terraform (`hashicorp/google` ~> 6.0) | All Google Cloud resources and IAM | Validated (`fmt`, `validate`); not applied |
+| Google Cloud Platform | Target cloud, project `media-streaming-data-platform`, region `europe-west2` | Blocked: billing not enabled |
+| Cloud Run | Managed hosting for the ingestion API | Configured |
+| Pub/Sub | Event topic, processing subscription and rejected-events topic | Configured |
+| Artifact Registry | Private Docker repository `media-platform` | Configured |
+| Apache Beam and Dataflow | Streaming validation and BigQuery load (`pipelines/streaming.py`) | Configured; not run |
+| BigQuery | Partitioned, clustered raw table and analytics dataset | Configured |
+| Cloud Storage | Private Dataflow staging bucket with 14-day lifecycle | Configured |
+| dbt (BigQuery adapter) | Deduplicated staging view, daily viewership view and data tests | Configured; not run |
+| Cloud Monitoring | Backlog-age alert policy and operations dashboard | Configured |
+| Cloud Logging | Default Cloud Run and Dataflow logs; the API logs event IDs only | Configured |
+| IAM | Separate ingestion and Dataflow service accounts with scoped roles | Configured |
+| GitHub Actions | CI, GHCR publishing and opt-in Artifact Registry publishing | Verified (CI and GHCR) |
+| GitHub Container Registry | Public API and dashboard images | Verified |
+| Pytest | Unit and in-process end-to-end tests | Verified: 33 passed |
+| Ruff | Linting (`E4`, `E7`, `E9`, `F`, `I`) | Verified: lint passes |
+| Bash | Demo and Dataflow launch scripts | Demo verified |
+| Makefile | Developer command shortcuts | Verified for the local targets |
+
+## System architecture
+
+```mermaid
+flowchart LR
+  subgraph Clients
+    G[Synthetic event generator]
+  end
+  subgraph Ingestion
+    A[FastAPI ingestion API<br/>Pydantic validation]
+  end
+  subgraph Local["Local path (verified)"]
+    I[(SQLite inbox)]
+    W[Local batch worker]
+    S[(SQLite viewing_events<br/>and rejected_events)]
+    D[Streamlit dashboard]
+  end
+  subgraph Cloud["Google Cloud path (configured, not deployed)"]
+    P[Pub/Sub topic]
+    F[Apache Beam on Dataflow]
+    B[(BigQuery raw table)]
+    R[Rejected-events topic]
+    T[dbt data products]
+    M[Cloud Monitoring and Logging]
+  end
+  subgraph Delivery["Delivery and governance"]
+    TF[Terraform]
+    CI[GitHub Actions CI]
+    REG[GHCR / Artifact Registry]
+    IAM[IAM service accounts]
+  end
+  G -->|HTTP POST /v1/events| A
+  A -->|EVENT_BACKEND=sqlite| I --> W --> S --> D
+  A -->|EVENT_BACKEND=pubsub| P --> F --> B --> T
+  F --> R
+  P -. metrics .-> M
+  A -. logs and metrics .-> M
+  TF -. provisions .-> Cloud
+  CI -->|images| REG
+  IAM -. least privilege .-> Cloud
+```
+
+*Diagram description:* synthetic clients send events to the FastAPI API, which validates them. Locally, events go to a SQLite inbox, a worker processes them into analytical tables and the Streamlit dashboard reads them. In the cloud path, the API publishes to Pub/Sub, a Beam job on Dataflow writes valid events to BigQuery and rejects to a separate topic, and dbt builds data products. Terraform provisions the cloud resources, GitHub Actions builds and publishes images, and IAM service accounts restrict access.
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for context, container, data-flow, CI/CD, security and reliability detail.
+
+## Repository structure
+
+```text
+.
+├── .github/workflows/
+│   ├── ci.yml                    # Lint, test, demo, image builds, Terraform validation
+│   ├── publish-containers.yml    # Build and push both images to GHCR
+│   └── cloud-image.yml           # Manual, OIDC-authenticated push to Artifact Registry
+├── services/ingestion/
+│   ├── main.py                   # FastAPI app: /, /healthz, /v1/events
+│   ├── contracts.py              # ViewingEvent contract (schema_version 1)
+│   └── store.py                  # SQLite and Pub/Sub publishers
+├── pipelines/
+│   ├── local_worker.py           # Atomic SQLite inbox drain
+│   ├── streaming.py              # Apache Beam / Dataflow streaming job
+│   └── requirements.txt          # Beam dependencies
+├── event-generator/generate.py   # Synthetic HTTP event client
+├── catalog/                      # DataProduct manifest schema and validator
+├── product.yaml                  # Example platform/v1 DataProduct manifest
+├── dashboard/                    # Streamlit app, read-only queries, own README
+├── data-products/                # dbt project: sources, staging and daily models
+├── infrastructure/               # Terraform: resources, IAM, monitoring, outputs
+├── monitoring/                   # Dashboard JSON and proposed SLOs
+├── scripts/
+│   ├── demo.sh                   # Self-contained local demo
+│   ├── analytics.py              # Local SQL report
+│   └── deploy-dataflow.sh        # Launch the Dataflow job
+├── tests/                        # Pytest suites for the API and dashboard
+├── docs/
+│   ├── adr/                      # Architecture decision records
+│   ├── runbooks/                 # Backlog and teardown runbooks
+│   ├── architecture.md           # Pointer to ARCHITECTURE.md
+│   └── verification.md           # Verification record
+├── security/README.md            # Pointer to SECURITY.md
+├── Dockerfile                    # API image (Python 3.11, non-root, port 8080)
+├── Dockerfile.dashboard          # Dashboard image (Python 3.12, non-root, port 8501)
+├── docker-compose.yml            # Local API with persistent volume
+├── compose.dashboard.yml         # Dashboard overlay for docker-compose.yml
+├── Makefile                      # Developer shortcuts
+├── pyproject.toml                # Package metadata, dependencies, Ruff and Pytest config
+├── setup.py                      # Shim for Dataflow --setup_file staging
+├── ARCHITECTURE.md  SECURITY.md  LICENSE  LICENSE.md  README.md
+```
+
+| Path | Responsibility |
+| --- | --- |
+| `services/ingestion/` | The HTTP boundary. It owns the event contract and the publisher abstraction. |
+| `pipelines/` | Event consumers: a one-shot local worker and the Beam streaming job. |
+| `event-generator/` | Produces synthetic, reproducibly shaped events with no real audience data. |
+| `dashboard/` | Read-only analytics UI over the processed SQLite tables. |
+| `data-products/` | Cloud analytical models and tests in dbt. |
+| `catalog/`, `product.yaml` | Self-service groundwork: a `platform/v1` `DataProduct` manifest and its schema validator. The manifest is validated only; nothing is provisioned from it yet. |
+| `infrastructure/` | The single source of truth for cloud resources. State and `terraform.tfvars` are Git-ignored. |
+| `monitoring/` | Dashboard definition and proposed service level objectives. |
+| `.github/workflows/` | CI, image publishing and the opt-in cloud image workflow. |
+| `pyproject.toml` | Supported Python range, runtime and optional dependencies (`cloud`, `dev`), Ruff and Pytest configuration. |
+| `.gitignore` / `.dockerignore` | Exclude virtual environments, local data, Terraform state, variables files and credentials. |
+
+## Getting started
+
+### Prerequisites
+
+| Tool | Version | Needed for |
+| --- | --- | --- |
+| Python | 3.11, 3.12 or 3.13 (3.12 preferred) | Everything local |
+| Git | Any recent | Cloning |
+| Bash and curl | Any recent | `make demo` |
+| Make | Optional | Shortcuts; every target has a plain command |
+| Docker with Compose v2 | Optional | Container workflow |
+| Terraform | 1.6 or later, below 2.0 | Cloud deployment only |
+| Google Cloud CLI | Any recent | Cloud deployment only |
+
+Check the Python version first with `python3 --version`.
+
+- **macOS:** `brew install python@3.12`, then use `python3.12` in place of `python3` below.
+- **Debian or Ubuntu Linux:** `sudo apt-get install python3.12 python3.12-venv` (or your distribution's supported 3.11–3.13 package).
+- **Google Cloud Shell:** Python 3, Git, Docker, Terraform and the Google Cloud CLI are preinstalled. Confirm that `python3 --version` reports 3.11–3.13 before continuing.
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/domwokorach/media-streaming-data-platform.git
+cd media-streaming-data-platform
+```
+
+Run every command below from this repository root.
+
+### 2. Create a virtual environment and install dependencies
+
+macOS, Linux and Cloud Shell use the same commands:
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e '.[dev]'
-make test
-make demo
+python -m pip install --upgrade pip
+python -m pip install -e '.[dev]'                    # API, worker, tests and Ruff
+python -m pip install -r dashboard/requirements.txt  # Only needed for the dashboard
 ```
 
-The demo starts a loopback FastAPI server on port 8765, generates 100 synthetic events, processes them into SQLite, prints an analytical report and removes its temporary database. Override `DEMO_PORT` if necessary. The interactive API documentation is at `/docs` while the server is running.
+### 3. Configure the environment
 
-For persistent local development, run `make run` in one terminal, then `make generate`, `make process`, and `make analytics` in another. The database is `var/events.db` (ignored by Git). `make process` drains up to 1,000 events per invocation. If the API runs in Docker (`make docker-up`), use `make process-docker` instead, because the containers keep their database in a Docker volume rather than `var/events.db`. Local SQL is a lightweight demo; the cloud data product is dbt and BigQuery.
+No configuration is needed for local use. The defaults are:
 
-### Docker alternative
+| Variable | Default | Used by |
+| --- | --- | --- |
+| `EVENT_BACKEND` | `sqlite` | API: `sqlite` or `pubsub` |
+| `SQLITE_PATH` | `var/events.db` | API, worker, analytics, dashboard |
+| `PUBSUB_TOPIC` | none | API when `EVENT_BACKEND=pubsub` (full topic ID) |
+| `DASHBOARD_API_URL` | `http://127.0.0.1:8000` | Dashboard liveness check |
+| `DEMO_PORT` | `8765` | `scripts/demo.sh` |
+| `ID_TOKEN` | none | Generator, for authenticated Cloud Run |
+
+Use the same `SQLITE_PATH` in every process if you override it. `var/` and `.env` files are Git-ignored.
+
+### 4. Run the complete demonstration
 
 ```bash
-docker compose up --build -d --wait
-python3 event-generator/generate.py --count 100
-docker compose exec api python -m pipelines.local_worker
-docker compose exec api python -c 'import sqlite3; print(sqlite3.connect("/app/var/events.db").execute("select programme_id,count(*) from viewing_events group by programme_id").fetchall())'
-docker compose down
+make demo        # or: bash scripts/demo.sh
 ```
 
-Use `docker compose down -v` only if you intend to delete the local database.
+The demo starts the API on `127.0.0.1:8765` with a temporary database, sends 100 synthetic events, processes them, prints a per-programme report and deletes the temporary database. It does not populate the dashboard.
 
-## Architecture
+### 5. Run the backend, generate and process events
 
-```mermaid
-flowchart LR
-  G[Python event generator] --> A[FastAPI / Cloud Run]
-  A --> P[Pub/Sub]
-  P --> D[Apache Beam / Dataflow]
-  D --> B[BigQuery]
-  D --> R[Rejected-event topic]
-  B --> T[dbt data products]
-  D -. staging .-> S[Cloud Storage]
-  A -. metrics .-> M[Cloud Monitoring]
-  P -. metrics .-> M
-```
-
-Local execution uses a durable SQLite inbox and batch worker. The cloud deployment is optional and has a separate Beam runner. See [architecture](docs/architecture.md), [ADRs](docs/adr/) and [security](security/README.md).
-
-## Repository map
-
-| Path | Responsibility |
-| --- | --- |
-| `.github/workflows/` | CI and opt-in OIDC image publishing |
-| `infrastructure/` | Terraform GCP resources, IAM, monitoring |
-| `services/ingestion/` | Python API, event contract and publisher adapters |
-| `event-generator/` | Synthetic HTTP event client |
-| `pipelines/` | Local processor and optional Beam/Dataflow job |
-| `data-products/` | dbt BigQuery views and data tests |
-| `monitoring/` | Dashboard and proposed SLOs |
-| `security/` | Security controls and threat model |
-| `tests/` | Automated API, validation, failure and replay tests |
-| `scripts/` | Local demo, reporting and Dataflow launch |
-| `docs/` | Architecture, decisions and operational runbooks |
-
-## Cloud deployment (optional, billable)
-
-Use a dedicated sandbox project with billing, Docker, Terraform >=1.6, Google Cloud CLI and sufficient deployment IAM permissions. Set a budget alert (it is not a hard spending cap). Cloud infrastructure, Beam, dbt and Docker have not been executed in the repository-generation environment; verify before relying on them.
-
-### 1. Provision foundation and build the image
+Terminal 1, the API:
 
 ```bash
-export GCP_PROJECT=your-sandbox-project
+make run         # or: python -m uvicorn services.ingestion.main:app --port 8000
+```
+
+Terminal 2, generate, process and report:
+
+```bash
+make generate    # or: python event-generator/generate.py --count 100
+make process     # or: python -m pipelines.local_worker   (drains up to 1,000 events per run)
+make analytics   # or: python -m scripts.analytics
+```
+
+### 6. Run the frontend
+
+With the API running and events processed:
+
+```bash
+python -m streamlit run dashboard/app.py --server.address 127.0.0.1 --server.port 8501
+```
+
+Open <http://127.0.0.1:8501>. Run it with `python -m` from the repository root so that the `dashboard` package can be imported. See [dashboard/README.md](dashboard/README.md) for metric definitions.
+
+**Google Cloud Shell:** start the API and dashboard exactly as above, then use **Web Preview** (the eye icon in the Cloud Shell toolbar), choose **Change port** and enter `8000` for the API or `8501` for the dashboard. Web Preview connects to the Cloud Shell VM's loopback interface, so you do not need to bind to `0.0.0.0`.
+
+### 7. Run the automated tests and lint
+
+```bash
+make test               # or: python -m pytest
+make lint               # or: python -m ruff check .
+make validate-products  # or: python -m catalog.validate product.yaml
+```
+
+## Application endpoints
+
+These paths were checked against `services/ingestion/main.py` and `dashboard/app.py`.
+
+| Method and path | Purpose | Success | Errors |
+| --- | --- | --- | --- |
+| `GET /` | Service information, version and docs link | `200` with `application`, `status`, `version` (`0.1.0`) and `documentation` | – |
+| `GET /healthz` | Liveness check, used by Compose health checks | `200 {"status": "ok"}` | – |
+| `POST /v1/events` | Ingest one `ViewingEvent` | `202 {"event_id": "...", "status": "accepted"}` | `422` invalid contract; `503` publisher unavailable |
+| `GET /docs` | Swagger UI (FastAPI default) | `200` | – |
+| `GET /redoc` | ReDoc (FastAPI default) | `200` | – |
+| `GET /openapi.json` | OpenAPI schema (FastAPI default) | `200` | – |
+
+| How it runs | API base URL | Dashboard |
+| --- | --- | --- |
+| `make run` | `http://127.0.0.1:8000` | – |
+| `make demo` | `http://127.0.0.1:8765` (temporary) | – |
+| Docker Compose | `http://127.0.0.1:8000`, mapped to container port 8080 | `http://127.0.0.1:8501` (health: `/_stcore/health`) |
+| Streamlit locally | – | `http://127.0.0.1:8501` |
+| Cloud Shell | Web Preview on port 8000 | Web Preview on port 8501 |
+| Cloud Run (when deployed) | `terraform -chdir=infrastructure output -raw api_url` | Not deployed to the cloud |
+
+Example request:
+
+```bash
+curl -i -X POST http://127.0.0.1:8000/v1/events \
+  -H 'Content-Type: application/json' \
+  -d '{"event_id":"6f1c2b0e-8f7a-4f55-9d0c-2f1d3c4b5a69","event_type":"playback_started",
+       "viewer_id":"synthetic-1","programme_id":"show-1","device_type":"web",
+       "region":"London","timestamp":"2026-01-01T20:00:00Z"}'
+```
+
+**Authenticated Cloud Run access:** the Terraform configuration never grants `allUsers`. Grant one principal `roles/run.invoker` through `invoker_member`, then send an identity token:
+
+```bash
+curl -H "Authorization: Bearer $(gcloud auth print-identity-token)" "$API_URL/healthz"
+```
+
+## Docker containerisation
+
+### Images
+
+| Image | Dockerfile | Base | Port | Runs as |
+| --- | --- | --- | --- | --- |
+| API (`media-platform`) | `Dockerfile` | `python:3.11-slim` | 8080 (`PORT`) | `appuser`, UID 10001 |
+| Dashboard (`media-platform-dashboard`) | `Dockerfile.dashboard` | `python:3.12-slim` | 8501 | `appuser`, UID 10001 |
+
+The API image installs the package with the `cloud` extra, so the same image runs locally with SQLite and on Cloud Run with Pub/Sub. `.dockerignore` keeps `.git`, virtual environments, `var/`, Terraform state and variables, and `.env` files out of the build context.
+
+### Compose configuration
+
+- `docker-compose.yml` defines the `api` service: SQLite backend, port `127.0.0.1:8000` mapped to `8080`, the named volume `events` at `/app/var` and a `/healthz` health check.
+- `compose.dashboard.yml` is an overlay that adds the `dashboard` service. It shares the `events` volume, reaches the API at `http://api:8080` on the default Compose network and waits for the API to be healthy.
+- Both ports bind to `127.0.0.1` only, so neither service is exposed on your network.
+
+### Build and start
+
+```bash
+# API only
+make docker-up    # or: docker compose up --build -d --wait
+
+# API and dashboard
+docker compose -f docker-compose.yml -f compose.dashboard.yml up --build -d --wait
+```
+
+### Generate and process events in containers
+
+```bash
+python3 event-generator/generate.py --count 100   # from the host, to 127.0.0.1:8000
+make process-docker                               # runs the worker inside the api container
+```
+
+`make process` does not work here, because the containers keep their database in the `events` volume rather than in `var/events.db` on the host.
+
+### Inspect, view logs and shut down
+
+```bash
+docker compose ps
+docker compose logs -f api
+docker compose -f docker-compose.yml -f compose.dashboard.yml logs -f dashboard
+docker compose -f docker-compose.yml -f compose.dashboard.yml down   # keeps the data volume
+docker compose -f docker-compose.yml -f compose.dashboard.yml down -v  # also deletes the database
+```
+
+Use `down -v` only when you intend to delete the local data.
+
+### Troubleshooting containers
+
+- **Unhealthy container:** run `docker compose ps` and `docker compose logs api`.
+- **Port already in use:** see [Docker port conflicts](#docker-port-conflicts).
+- **Images built on Apple silicon for Cloud Run:** build with `--platform linux/amd64`.
+
+## GitHub Container Registry
+
+The [Publish containers](.github/workflows/publish-containers.yml) workflow publishes both images to GHCR.
+
+| Package | Source | Verified tags (16 December 2026) |
+| --- | --- | --- |
+| `ghcr.io/domwokorach/media-platform` | `Dockerfile` | `latest`, `sha-<full commit SHA>` |
+| `ghcr.io/domwokorach/media-platform-dashboard` | `Dockerfile.dashboard` | `latest`, `sha-<full commit SHA>` |
+
+- **Visibility:** both packages can be pulled anonymously, which was checked against the registry API. No login is needed to pull.
+- **Publishing authentication:** the workflow uses the built-in `GITHUB_TOKEN` with `packages: write`. No personal access token is stored.
+- **Triggers:** pushes to `master`, tags matching `v*` and manual runs.
+- **Tags:** `sha-<commit>` (immutable, preferred), `latest` (the default branch only) and, for `v*` tags, `X.Y.Z` and `X.Y`. No semantic-version image tags exist yet, because the `v0.1.0` tag was created before the workflow.
+- **Platform:** images are built on GitHub's Linux runners for `linux/amd64`.
+
+```bash
+docker pull ghcr.io/domwokorach/media-platform:latest
+docker run --rm -p 127.0.0.1:8000:8080 ghcr.io/domwokorach/media-platform:latest
+curl http://127.0.0.1:8000/healthz
+```
+
+Pin a `sha-...` tag or a digest when reproducibility matters. To push manually, authenticate with `echo "$GHCR_TOKEN" | docker login ghcr.io -u <github-user> --password-stdin`, using a token that has `write:packages`. Never commit that token.
+
+## Google Cloud deployment
+
+> **Current blocker:** billing is **not enabled** on the project `media-streaming-data-platform` (checked with `gcloud billing projects describe` on 16 December 2026). Nothing has been deployed. Every Google Cloud step below is unverified until billing is linked and the steps are run.
+
+Cloud resources cost money. A budget alert only **notifies** you; it does **not** stop spending. Dataflow workers run continuously until you drain or cancel the job. Use a dedicated sandbox project and follow [the teardown runbook](docs/runbooks/teardown.md) when you are finished.
+
+### Prerequisites
+
+- A project (`media-streaming-data-platform`) linked to an open billing account. Linking requires `roles/billing.user` on the billing account and `roles/billing.projectManager` or owner on the project:
+  ```bash
+  gcloud billing accounts list
+  gcloud billing projects link media-streaming-data-platform --billing-account=XXXXXX-XXXXXX-XXXXXX
+  ```
+- A deploying identity that can enable services, create service accounts and IAM bindings, and manage Pub/Sub, BigQuery, Cloud Storage, Artifact Registry, Cloud Run and Monitoring resources. Project owner is the simplest choice in a disposable sandbox; use narrower roles elsewhere.
+- Terraform 1.6 or later, below 2.0 (`terraform version`), Docker and the Google Cloud CLI.
+
+### 1. Authenticate and configure Terraform
+
+Terraform uses Application Default Credentials (ADC). No service account key is needed.
+
+```bash
+export GCP_PROJECT=media-streaming-data-platform
 export GCP_REGION=europe-west2
 gcloud auth login
 gcloud auth application-default login
 gcloud auth application-default set-quota-project "$GCP_PROJECT"
 gcloud config set project "$GCP_PROJECT"
 cp infrastructure/terraform.tfvars.example infrastructure/terraform.tfvars
-# Edit project_id in terraform.tfvars to match GCP_PROJECT.
-terraform -chdir=infrastructure init
-terraform -chdir=infrastructure plan
-terraform -chdir=infrastructure apply
-REGISTRY=$(terraform -chdir=infrastructure output -raw registry)
-gcloud auth configure-docker "${REGISTRY%%/*}"
-IMAGE="$REGISTRY/ingestion:demo"
-docker build --platform linux/amd64 -t "$IMAGE" .
-docker push "$IMAGE"
-# Prefer replacing the mutable tag with its registry digest.
-terraform -chdir=infrastructure apply -var="container_image=$IMAGE" \
-  -var="invoker_member=user:$(gcloud config get-value account)"
+# Edit infrastructure/terraform.tfvars and set project_id = "media-streaming-data-platform"
 ```
 
-Keep the image and invoker variables in the ignored tfvars file for later plans (otherwise Terraform proposes removing Cloud Run). The first apply intentionally does not create Cloud Run until an image exists. Use a protected remote state backend for collaborative environments; this sandbox defaults to local state.
+### 2. Initialise, validate, plan and apply the foundation
 
-### 2. Launch the streaming worker
+```bash
+terraform -chdir=infrastructure init
+terraform -chdir=infrastructure fmt -check
+terraform -chdir=infrastructure validate
+terraform -chdir=infrastructure plan -out=foundation.tfplan
+terraform -chdir=infrastructure apply foundation.tfplan
+```
 
-Use a separate Python 3.11 virtual environment. The submitting identity needs Dataflow job creation permissions, staging bucket access, and `iam.serviceAccounts.actAs` on the worker account. The worker assumes a usable default VPC in this sandbox (custom/private network configuration is out of scope).
+The first apply enables the required APIs and creates Artifact Registry, the service accounts, Pub/Sub, BigQuery, the staging bucket, IAM bindings, the alert policy and the dashboard. It does not create Cloud Run until an image exists. State is local and Git-ignored. Use a protected remote backend, such as a GCS bucket with versioning, for any shared environment. Plan files can contain sensitive values and are Git-ignored; delete them after use.
+
+### 3. Publish the image to Artifact Registry and deploy Cloud Run
+
+```bash
+REGISTRY=$(terraform -chdir=infrastructure output -raw registry)
+gcloud auth configure-docker "${REGISTRY%%/*}"
+docker build --platform linux/amd64 -t "$REGISTRY/ingestion:$(git rev-parse --short HEAD)" .
+docker push "$REGISTRY/ingestion:$(git rev-parse --short HEAD)"
+```
+
+Record the pushed digest in `infrastructure/terraform.tfvars`:
+
+```hcl
+container_image = "europe-west2-docker.pkg.dev/media-streaming-data-platform/media-platform/ingestion@sha256:..."
+invoker_member  = "user:<your-google-account>"
+```
+
+```bash
+terraform -chdir=infrastructure plan -out=run.tfplan
+terraform -chdir=infrastructure apply run.tfplan
+API_URL=$(terraform -chdir=infrastructure output -raw api_url)
+```
+
+Keep these values in the tfvars file. Otherwise later plans will propose removing Cloud Run. The [Publish cloud image](.github/workflows/cloud-image.yml) workflow can push instead, after Workload Identity Federation is set up (see [CI/CD](#cicd)).
+
+### 4. Launch the Dataflow streaming job
+
+Use a separate Python 3.11 environment for Beam. The submitting identity needs permission to create Dataflow jobs, access to the staging bucket and `iam.serviceAccounts.actAs` on the worker service account. The job assumes a usable default VPC network.
 
 ```bash
 python3.11 -m venv .venv-beam
@@ -104,46 +528,165 @@ pip install -e . -r pipelines/requirements.txt
 bash scripts/deploy-dataflow.sh
 ```
 
-The script submits a continuously running job. Do not launch duplicate consumers on the same subscription. Monitor the Dataflow console and confirm it is running before sending traffic.
+The script launches a continuously running job with 1–2 workers. Do not launch duplicate jobs on the same subscription. Confirm that the job is running in the Dataflow console before you send traffic.
 
-### 3. Generate cloud events and query the data product
+### 5. Send events and build the BigQuery data products
 
 ```bash
-API_URL=$(terraform -chdir=infrastructure output -raw api_url)
 ID_TOKEN=$(gcloud auth print-identity-token) python event-generator/generate.py --url "$API_URL" --count 100
 bq --location="$GCP_REGION" query --use_legacy_sql=false \
   "SELECT COUNT(*) FROM \`$GCP_PROJECT.media_raw.viewing_events\`"
-```
 
-Use a separate virtual environment for dbt. The executing identity needs BigQuery job creation, read access to raw data and write access to the analytics dataset.
-
-```bash
-python3 -m venv .venv-dbt
-source .venv-dbt/bin/activate
+python3 -m venv .venv-dbt && source .venv-dbt/bin/activate
 pip install -r data-products/requirements.txt
-mkdir -p ~/.dbt
-# Copy to ~/.dbt/profiles.yml only if it does not already exist; otherwise merge the profile.
-cp data-products/profiles.yml.example ~/.dbt/profiles.yml
-cd data-products
-dbt build
-cd ..
+mkdir -p ~/.dbt && cp -n data-products/profiles.yml.example ~/.dbt/profiles.yml
+(cd data-products && dbt build)
 ```
 
-Inspect `media_analytics.daily_viewership` in BigQuery. Configure notification channels using `notification_channels` in Terraform and review the Cloud Monitoring dashboard. See [teardown](docs/runbooks/teardown.md) to stop charges.
+The dbt identity needs BigQuery job creation, read access to `media_raw` and write access to `media_analytics`.
 
-## CI/CD and governance
+### 6. Monitoring and logging
 
-CI runs Python lint, tests, local demo, Docker build and Terraform formatting/validation on pushes and pull requests. The manual image-publish workflow requires a preconfigured Workload Identity Federation provider restricted to the intended repository/ref and a dedicated publisher service account with Artifact Registry writer access scoped to the repository. Set repository/environment variables `GCP_REGISTRY`, `GCP_WORKLOAD_IDENTITY_PROVIDER`, and `GCP_DEPLOY_SERVICE_ACCOUNT`. Protect the `sandbox` environment with reviewers. The workflow publishes only; Terraform deployment is deliberately manual and reviewable.
+- **Cloud Monitoring:** Terraform creates the alert policy *Media platform: oldest unacknowledged event > 5m* and an operations dashboard. Set `notification_channels` in tfvars to receive alerts. See [monitoring/README.md](monitoring/README.md) and the [backlog runbook](docs/runbooks/backlog.md).
+- **Cloud Logging:** Cloud Run request logs and Dataflow worker logs are collected by default. The API logs event IDs only, never payloads.
 
-## Verification and known limitations
+### 7. Tear down
 
-- Local tests and the 100-event demo were executed successfully during generation. See [verification record](docs/verification.md).
-- Cloud deployment, Docker build, Beam runner, dbt build, Terraform provider validation and GitHub Actions have not yet been executed. No performance or availability claims are made.
-- The local store is not a production architecture or GCP emulator. Dataflow and BigQuery may incur charges. Cloud rejection topic stores sanitized reasons, not raw payloads; Cloud Storage is for job staging, not a raw event archive.
-- SLOs are proposed, not measured. No end-to-end load test, real viewer sessions, self-service provisioning CLI, multi-region failover, or full production security review yet.
-- Dependency ranges are bounded but not locked. Generate and review lockfiles before production use. Commit Terraform's provider lockfile after initialization.
+Drain or cancel the Dataflow job first, then follow [docs/runbooks/teardown.md](docs/runbooks/teardown.md), which covers deletion protection, emptying buckets and datasets, and `terraform destroy`. Check the billing console afterwards.
 
-## License
+## Testing and quality assurance
 
-MIT. Independent educational project; no broadcaster data or branding is included.
-# Media-Streaming-Data-Platform
+Results below were executed on 16 December 2026 with Python 3.12.3 on Linux, unless stated otherwise. See [docs/verification.md](docs/verification.md).
+
+| Check | Command | Result |
+| --- | --- | --- |
+| Unit and in-process end-to-end tests | `python -m pytest` | 33 passed, 1 warning |
+| Linting | `python -m ruff check .` | All checks passed |
+| Formatting | `python -m ruff format --check .` | Not enforced: 12 existing files would be reformatted |
+| Data product manifest | `make validate-products` | `product.yaml` valid |
+| Local demo | `make demo` | 100 accepted, 100 processed, 0 rejected, 5 programmes reported |
+| Terraform | `terraform fmt -check`, `init -backend=false`, `validate` | Valid (Terraform 1.12.2) |
+| Compose files | `docker compose ... config --quiet` | Valid |
+| CI on `master` | GitHub Actions | Passing; both images built and published to GHCR |
+
+What the tests cover:
+
+- **API (`tests/test_ingestion.py`):** the end-to-end local flow from API to inbox to worker; idempotent replay; five invalid-event cases (negative watch time, missing timezone, unknown event type, unsupported schema version, unexpected extra field), each returning `422`; publisher failure returning `503` without leaking internal error details; a corrupt inbox row routed to `rejected_events`.
+- **Data product manifests (`tests/test_catalog.py`):** the repository `product.yaml` is valid; 18 invalid variations are rejected; personal data requires a `confidential` or `restricted` classification; the CLI exit codes and error messages.
+- **Dashboard (`tests/test_dashboard.py`):** the dashboard never creates a missing database; aggregation and filters; API liveness failure handling.
+- **Data quality:** the Pydantic contract at ingestion, the local worker's re-validation and the dbt tests (`not_null`, `unique`, `accepted_values`), which are configured but not run.
+
+Not implemented or not measured: integration tests against real Pub/Sub, Dataflow or BigQuery; test coverage measurement; performance and load testing; dependency vulnerability scanning; dependency lock files (version ranges are bounded but not locked).
+
+## CI/CD
+
+| Workflow | Trigger | What it does | Status |
+| --- | --- | --- | --- |
+| [CI](.github/workflows/ci.yml) | Every push and pull request | Python 3.11: install, `ruff check`, `pytest`, the demo, `validate-products`, build both images. Terraform 1.10.5: `fmt -check`, `init -backend=false`, `validate` | Running and passing |
+| [Publish containers](.github/workflows/publish-containers.yml) | Push to `master`, `v*` tags, manual | Build both images with Buildx and GHA cache, then push them to GHCR with SHA, `latest` and semantic-version tags | Running and passing |
+| [Publish cloud image](.github/workflows/cloud-image.yml) | Manual only | Authenticate with Workload Identity Federation (OIDC, no keys), then push the API image to Artifact Registry | Configured; not run. Requires the `GCP_REGISTRY`, `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_DEPLOY_SERVICE_ACCOUNT` variables and a `sandbox` environment, none of which exist yet |
+
+- **Release tagging:** releases are Git tags (`v0.1.0` is a GitHub pre-release). Pushing a new `v*` tag publishes matching image tags.
+- **Deployment approval:** cloud deployment is deliberately manual through a reviewed `terraform plan`. The cloud image workflow is intended to run behind a protected `sandbox` environment with required reviewers.
+- **Planned:** branch protection with required checks on `master` (not enabled today), automated `terraform plan` on pull requests and a gated apply.
+
+## Engineering coverage summary
+
+| Engineering capability | Implementation | Verification status | Repository evidence |
+| --- | --- | --- | --- |
+| Software engineering | Typed FastAPI service, Pydantic contract, publisher protocol, application factory | Implemented and verified | `services/ingestion/`, `tests/test_ingestion.py` |
+| Platform engineering | Containerised services, shared contract, local and cloud paths, Make targets | Implemented and verified (local) | `Dockerfile*`, `docker-compose.yml`, `Makefile` |
+| DevOps engineering | CI, image builds and GHCR publishing | Implemented and verified | `.github/workflows/`, Actions runs on `master` |
+| Cloud engineering | Cloud Run, Pub/Sub, Dataflow, BigQuery, GCS and Artifact Registry in Terraform | Blocked (billing) | `infrastructure/main.tf` |
+| Data engineering | Inbox and worker, Beam pipeline, dbt deduplication and daily model | Local implemented and verified; cloud configuration available | `pipelines/`, `data-products/` |
+| Site reliability engineering | Health checks, backlog alert, dashboard, runbooks, proposed SLOs | Configuration available | `infrastructure/monitoring.tf`, `monitoring/`, `docs/runbooks/` |
+| Infrastructure as code | Terraform with provider lock file, validated in CI | Implemented and verified (validate only); not applied | `infrastructure/`, `ci.yml` |
+| Security and governance | Separate service accounts, scoped IAM, no public invoker, non-root images, OIDC, secret scanning | Implemented but not verified (cloud); verified (repository settings) | `infrastructure/main.tf`, [SECURITY.md](SECURITY.md) |
+| Developer experience | One-command demo, Make targets, Compose, Cloud Shell support | Implemented and verified | `scripts/demo.sh`, `Makefile` |
+| Testing and quality assurance | Pytest, Ruff and dbt tests | Implemented and verified (Pytest, Ruff); dbt configuration available | `tests/`, `pyproject.toml`, `data-products/models/sources.yml` |
+| Self-service platform | `platform/v1` `DataProduct` manifest with schema validation in CI; provisioning from manifests is planned | Implemented and verified (validation only) | `catalog/`, `product.yaml`, `tests/test_catalog.py` |
+
+## Troubleshooting
+
+### Unsupported Python version
+
+Symptom: `ERROR: Package 'media-streaming-data-platform' requires a different Python`. The project supports Python 3.11 to 3.13. Install 3.12, then recreate the environment: `rm -rf .venv && python3.12 -m venv .venv`.
+
+### `ModuleNotFoundError: No module named 'services'`
+
+Run commands from the repository root with the virtual environment active, after `pip install -e '.[dev]'`. Use `python -m uvicorn`, `python -m pipelines.local_worker` and `python -m streamlit` rather than calling scripts by path, because `python -m` puts the current directory on the import path.
+
+### FastAPI root endpoint returns HTTP 404
+
+Versions before the root endpoint was added returned `404` for `/`. Update to the current `master`. The API documentation is always at `/docs` and liveness at `/healthz`.
+
+### Nested Git repositories
+
+Symptom: `git status` in a parent folder shows the project as a single modified entry, or commits land in the wrong repository. Run `git rev-parse --show-toplevel` to see which repository you are in, and `git remote -v` to check where it pushes. Work only in the clone whose top level is the project root. Before removing an outer `.git` directory, confirm that it has no unpushed work (`git -C <outer> log --branches --not --remotes`).
+
+### Missing Docker images and containers
+
+`docker compose ps -a` lists containers and `docker images` lists images. Run `make docker-up` to rebuild, or pull the published images from [GHCR](#github-container-registry). Containers started with the dashboard overlay must be listed and stopped with the same `-f` flags.
+
+### Docker port conflicts
+
+Symptom: `Bind for 127.0.0.1:8000 failed: port is already allocated`. Find the process with `ss -ltnp | grep 8000` on Linux or `lsof -i :8000` on macOS, and stop it. A local `make run` and the Compose API both use port 8000, so run only one of them. Use `DEMO_PORT` to move the demo.
+
+### `terraform: command not found`
+
+Install Terraform 1.6 or later, below 2.0: `brew tap hashicorp/tap && brew install hashicorp/tap/terraform` on macOS, or the HashiCorp apt repository on Debian and Ubuntu. Confirm with `terraform version`.
+
+### Cloud Shell Terraform placeholder
+
+If `terraform` in Cloud Shell prints installation guidance instead of running, or reports an unexpected version, check `type -a terraform`. Download a supported release from HashiCorp into `~/bin`, which persists in Cloud Shell's home directory, and put it first on `PATH`.
+
+### Terraform configuration files not found
+
+Symptom: `Terraform initialized in an empty directory!` or `No configuration files`. The configuration lives in `infrastructure/`. Run from the repository root with `terraform -chdir=infrastructure ...`.
+
+### GCP billing account not found
+
+Symptoms include `Billing account for project ... is not found` or `billing must be enabled` errors from `terraform apply`. Check with `gcloud billing projects describe media-streaming-data-platform`. If `billingEnabled` is `False`, list accounts with `gcloud billing accounts list` and link an open one, as described in [Google Cloud deployment](#google-cloud-deployment). You need billing permissions on both the account and the project.
+
+### GitHub release tag errors
+
+- **`tag already exists`:** tags are immutable by convention, so create a new version such as `v0.1.1` rather than moving an existing tag.
+- **The release cannot find the tag:** push the tag first (`git push origin v0.1.1`), then run `gh release create v0.1.1 --verify-tag`.
+- Use annotated tags: `git tag -a v0.1.1 -m "v0.1.1"`.
+
+### GitHub Container Registry publishing errors
+
+- **`denied: permission_denied: write_package`:** the workflow needs `permissions: packages: write`. If the package was first created manually, grant this repository Actions access in the package settings.
+- **`repository name must be lowercase`:** image names and owners must be lowercase.
+- **`unauthorized` when pulling:** the package is private, or the tag does not exist. Check the tags under the repository's **Packages** section.
+
+## Roadmap
+
+| Release | Theme | Scope | Status |
+| --- | --- | --- | --- |
+| v0.1.0 | Local software implementation | API, contract, SQLite worker, generator, dashboard, tests, demo | Released (pre-release) |
+| v0.2.0 | Docker containerisation | API and dashboard images, Compose, CI image builds, GHCR publishing | Done on `master`, not yet tagged |
+| v0.3.0 | Cloud infrastructure | Link billing, apply Terraform, deploy Cloud Run behind IAM, remote state | Blocked by billing |
+| v0.4.0 | Cloud data processing | Run Dataflow end to end, run dbt build, cloud integration tests | Planned |
+| v0.5.0 | Observability and reliability | Latency and error alerts, SLO burn-rate alerts, synthetic heartbeat, load test | Planned |
+| v0.6.0 | Self-service platform capabilities | `DataProduct` manifest schema and CI validation (done); generate Terraform and IAM from manifests; templates for new event types | In progress |
+| v1.0.0 | Stable portfolio release | Branch protection, supply chain controls, verified cloud run, complete docs | Planned |
+
+## Documentation
+
+- [ARCHITECTURE.md](ARCHITECTURE.md): system architecture and design trade-offs
+- [SECURITY.md](SECURITY.md): security policy, controls and threat model
+- [LICENSE](LICENSE) (canonical) and [LICENSE.md](LICENSE.md)
+- Architecture decision records: [0001 managed services](docs/adr/0001-managed-services.md), [0002 at-least-once delivery](docs/adr/0002-at-least-once.md)
+- Operational runbooks: [Pub/Sub backlog](docs/runbooks/backlog.md), [teardown](docs/runbooks/teardown.md)
+- Deployment documentation: [Google Cloud deployment](#google-cloud-deployment)
+- [Verification record](docs/verification.md)
+- [Observability and SLOs](monitoring/README.md) and the [dashboard guide](dashboard/README.md)
+
+## Licence
+
+Released under the [MIT License](LICENSE). Third-party dependencies, including FastAPI, Pydantic, Streamlit, Apache Beam and dbt, are installed from PyPI under their own licences and are not redistributed in this repository. Published container images include those packages and the Debian-based `python` base image, each under its own licence. No broadcaster data or branding is included.
+
+## Maintainer
+
+Maintained by Dominic Olanya ([@domwokorach](https://github.com/domwokorach)). Use [GitHub Issues](https://github.com/domwokorach/media-streaming-data-platform/issues) for bugs and questions. Report security issues as described in [SECURITY.md](SECURITY.md), not in public issues.

@@ -1,4 +1,4 @@
-.PHONY: install test lint run generate process process-docker analytics docker-up docker-down infra-validate demo
+.PHONY: install test lint run generate process process-docker analytics docker-up docker-down infra-validate demo validate-products
 install:
 	python -m pip install -e '.[dev]'
 test:
@@ -24,3 +24,5 @@ infra-validate:
 	terraform -chdir=infrastructure validate
 demo:
 	bash scripts/demo.sh
+validate-products:
+	python -m catalog.validate product.yaml
