@@ -32,7 +32,7 @@ def create_app(publisher: Publisher | None = None) -> FastAPI:
         return {
             "application": "Media Streaming Data Platform",
             "status": "operational",
-            "version": "1.0.0",
+            "version": "0.1.0",
             "documentation": "/docs",
         }
 
