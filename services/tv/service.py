@@ -6,7 +6,8 @@ from datetime import datetime
 
 from pydantic import ValidationError
 
-from . import audience
+from . import audience, sources
+from .analytics import Analytics
 from .bigquery import build_sink
 from .cache import TTLCache
 from .client import NotFound, TVmazeClient, UpstreamError
@@ -60,16 +61,19 @@ class TVService:
         self.client = client or TVmazeClient(settings, on_request=self.store.record_request)
         self.pipeline = Pipeline(settings, self.client, self.store, sink if sink is not None else build_sink(settings))
         self.cache = TTLCache(settings.cache_ttl)
+        self.analytics = Analytics(self)
+        self.ext = self.analytics.ext
+        self.source_clients: dict = {}
         self._lock = threading.Lock()
         self._last_lazy_attempt = 0.0
         self.started_at = utcnow()
 
     # -- ingestion ----------------------------------------------------------------------
-    def refresh(self, trigger: str = "manual", mode: str = "incremental") -> dict:
+    def refresh(self, trigger: str = "manual", mode: str = "incremental", dates: list[str] | None = None) -> dict:
         if not self._lock.acquire(blocking=False):
             return {"status": "already_running"}
         try:
-            result = self.pipeline.run(trigger, mode)
+            result = self.pipeline.run(trigger, mode, dates)
             if result.get("status") in ("success", "partial"):
                 self.cache.clear()
             return result
@@ -239,7 +243,7 @@ class TVService:
             "platforms": self.store.platforms()[:15],
             "rating_notice": "Programme ratings are TVmaze community scores (0-10). They are not "
                              "audience viewing figures.",
-            "audience_datasets": audience.datasets(self.settings),
+            "audience_datasets": self.audience_datasets(),
             "sync": sync, "source": ATTRIBUTION,
         }
 
@@ -261,8 +265,16 @@ class TVService:
                 "cache": {"hits": self.cache.hits, "misses": self.cache.misses, "ttl_seconds": s.cache_ttl},
                 "config": {"country": s.country, "timezone": s.timezone, "tvmaze_enabled": s.tvmaze_enabled,
                            "refresh_interval_seconds": s.refresh_interval, "dashboard_public": s.dashboard_public,
-                           "bigquery_enabled": self.pipeline.sink is not None},
+                           "bigquery_enabled": self.pipeline.sink is not None,
+                           "demo_mode_available": s.demo_mode_enabled},
                 "uptime_seconds": int((utcnow() - self.started_at).total_seconds())}
+
+    def audience_datasets(self) -> list[dict]:
+        datasets = audience.datasets(self.settings)
+        have = {o["source"]: o for o in self.ext.observation_sources()}
+        for d in datasets:
+            d["rows_loaded"] = sum(v["rows"] for k, v in have.items() if k.lower().startswith(d["provider"].lower()))
+        return datasets
 
     def readiness(self) -> dict:
         try:
@@ -280,3 +292,36 @@ def get_service() -> TVService:
     if _service is None:
         _service = TVService(Settings.from_env())
     return _service
+
+
+def _ext_client(svc: TVService, key: str, base: str) -> "sources.TVmazeClient":
+    if key not in svc.source_clients:
+        svc.source_clients[key] = sources.other_client(svc.settings, base, sleep=time.sleep)
+    return svc.source_clients[key]
+
+
+def refresh_population(svc: TVService) -> dict:
+    rows = sources.fetch_population(_ext_client(svc, "ons", sources.ONS_API))
+    svc.ext.replace_population(rows)
+    svc.analytics.ext.store.set_meta("population_loaded_at", iso(utcnow()))
+    return {"status": "success", "rows": len(rows), "year": rows[0]["year"] if rows else None}
+
+
+def refresh_rankings(svc: TVService, open_lines=None) -> dict:
+    rows = sources.fetch_netflix_uk(open_lines) if open_lines else sources.fetch_netflix_uk()
+    svc.ext.replace_rankings(rows)
+    return {"status": "success", "rows": len(rows)}
+
+
+def refresh_youtube(svc: TVService) -> dict:
+    s = svc.settings
+    if not (s.youtube_enabled and s.youtube_api_key and s.youtube_video_ids):
+        return {"status": "disabled", "rows": 0}
+    rows = sources.fetch_youtube(_ext_client(svc, "yt", sources.YOUTUBE_API), s.youtube_api_key, list(s.youtube_video_ids))
+    return {"status": "success", "rows": svc.ext.upsert_observations(rows)}
+
+
+def import_audience(svc: TVService, text: str, source: str, classification: str, measurement_type: str) -> dict:
+    rows, rejected = sources.parse_audience_csv(text, source, classification, measurement_type)
+    stored = svc.ext.upsert_observations(rows) if rows else 0
+    return {"status": "success" if rows else "empty", "imported": stored, "rejected": rejected}

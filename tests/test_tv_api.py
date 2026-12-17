@@ -92,7 +92,7 @@ def test_audience_sources_are_labelled_and_never_claim_data(ctx):
     c, *_ = ctx
     body = c.get("/api/v1/analytics/audience-sources").json()
     by_id = {d["id"]: d for d in body["datasets"]}
-    assert set(by_id) == {"tvmaze-rating", "barb-public", "barb-licensed-api", "youtube-data-api", "netflix-top10"}
+    assert set(by_id) == {"tvmaze-rating", "ons-population", "barb-public", "barb-licensed-api", "youtube-data-api", "netflix-top10"}
     for d in by_id.values():
         assert all(d[k] for k in ("provider", "measurement_type", "refresh_frequency", "classification", "licence", "attribution"))
     assert by_id["tvmaze-rating"]["provides_viewing_figures"] is False and by_id["tvmaze-rating"]["status"] == "active"

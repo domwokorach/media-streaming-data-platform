@@ -1,13 +1,18 @@
 """Internal REST API (/api/v1) for UK TV and streaming data."""
+import csv
+import io
 import logging
 import uuid
+from datetime import date, timedelta
 from typing import Literal
 
-from fastapi import APIRouter, FastAPI, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from . import audience
+from . import service as service_mod
+from .analytics import NATIONS, Q
 from .config import Settings
 from .logging_setup import configure, log
 from .ratelimit import SlidingWindowLimiter
@@ -154,6 +159,177 @@ def analytics_quality(request: Request, response: Response) -> dict:
     return svc(request).store.quality()
 
 
+# -- analytics (period-aware) ------------------------------------------------------------------
+Preset = Literal["today", "yesterday", "this_week", "last_week", "this_month", "last_month", "last_30_days",
+                 "last_90_days", "this_year", "last_year", "custom"]
+AgeGroup = Literal["4-15", "16-24", "25-34", "35-44", "45-54", "55-64", "65+"]
+Region = Literal["england", "scotland", "wales", "northern-ireland"]
+Gran = Literal["day", "week", "month", "quarter", "year"]
+Metric = Literal["broadcasts", "scheduled_hours", "average_audience", "viewing_hours"]
+
+
+def _build_q(request: Request, preset: str | None, start_date, end_date, granularity, channel_id, region, age_group, platform,
+             metric, limit, offset, demo, compare) -> Q:
+    _read(request)
+    try:
+        start = date.fromisoformat(start_date) if start_date else None
+        end = date.fromisoformat(end_date) if end_date else None
+        if bool(start) != bool(end):
+            raise ValueError("start_date and end_date must be given together")
+        if start and end and (end < start or (end - start).days > 3660):
+            raise ValueError("invalid date range (end before start, or longer than 10 years)")
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    if demo and not cfg(request).demo_mode_enabled:
+        raise HTTPException(403, "Demo Mode is disabled on this deployment")
+    return Q(preset=preset or "last_30_days", explicit=preset is not None, start=start, end=end, granularity=granularity, channel_id=channel_id,
+             region=NATIONS[region][1] if region else None, age_group=age_group, platform=platform, metric=metric,
+             limit=limit, offset=offset, demo=demo, compare=compare)
+
+
+def query_params(request: Request, preset: Preset | None = None, start_date: str | None = Query(None, pattern=DATE),
+                 end_date: str | None = Query(None, pattern=DATE), granularity: Gran = "day",
+                 channel_id: str | None = Query(None, pattern=r"^[a-z0-9-]{1,80}$"), region: Region | None = None,
+                 age_group: AgeGroup | None = None, platform: str | None = Query(None, max_length=100),
+                 metric: Metric = "broadcasts", limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0),
+                 demo: bool = False, compare: bool = True) -> Q:
+    return _build_q(request, preset, start_date, end_date, granularity, channel_id, region, age_group, platform,
+                    metric, limit, offset, demo, compare)
+
+
+def query_params_path(request: Request, preset: Preset | None = None, start_date: str | None = Query(None, pattern=DATE),
+                      end_date: str | None = Query(None, pattern=DATE), granularity: Gran = "day",
+                      region: Region | None = None, age_group: AgeGroup | None = None,
+                      platform: str | None = Query(None, max_length=100), metric: Metric = "broadcasts",
+                      limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0), demo: bool = False,
+                      compare: bool = True) -> Q:
+    return _build_q(request, preset, start_date, end_date, granularity, None, region, age_group, platform, metric,
+                    limit, offset, demo, compare)
+
+
+def _ana(request: Request):
+    return svc(request).analytics
+
+
+def _out(request: Request, response: Response, result: dict, q: Q) -> dict:
+    response.headers["Cache-Control"] = "no-store" if q.demo else PUBLIC_CACHE
+    return result
+
+
+@router.get("/analytics/range", tags=["analytics"], summary="Resolve a preset to concrete dates (Europe/London)")
+def analytics_range(request: Request, q: Q = Depends(query_params)) -> dict:
+    rng, prev = _ana(request).frame(q)
+    return {"range": rng.as_dict(), "previous_range": prev.as_dict(), "timezone": cfg(request).timezone}
+
+
+@router.get("/analytics/overview", tags=["analytics"], summary="KPI cards with comparison, change and sparkline")
+def analytics_overview(request: Request, response: Response, q: Q = Depends(query_params)) -> dict:
+    svc(request).ensure_fresh()
+    return _out(request, response, _ana(request).overview(q), q)
+
+
+@router.get("/analytics/daily", tags=["analytics"], summary="Daily series")
+def analytics_daily(request: Request, response: Response, q: Q = Depends(query_params)) -> dict:
+    svc(request).ensure_fresh()
+    return _out(request, response, _ana(request).series(Q(**{**q.__dict__, "granularity": "day"})), q)
+
+
+@router.get("/analytics/weekly", tags=["analytics"], summary="Monday-Sunday breakdown with week-over-week comparison")
+def analytics_weekly(request: Request, response: Response, q: Q = Depends(query_params)) -> dict:
+    svc(request).ensure_fresh()
+    return _out(request, response, _ana(request).weekly(q), q)
+
+
+@router.get("/analytics/monthly", tags=["analytics"], summary="Monthly analytics with calendar heatmap")
+def analytics_monthly(request: Request, response: Response, q: Q = Depends(query_params)) -> dict:
+    return _out(request, response, _ana(request).monthly(q), q)
+
+
+@router.get("/analytics/yearly", tags=["analytics"], summary="Annual analytics with year-over-year comparison")
+def analytics_yearly(request: Request, response: Response, year: int | None = Query(None, ge=2000, le=2100),
+                     q: Q = Depends(query_params)) -> dict:
+    return _out(request, response, _ana(request).yearly(q, year), q)
+
+
+@router.get("/analytics/audience", tags=["analytics"], summary="Audience trends (real data, or N/A; labelled demo on request)")
+def analytics_audience(request: Request, response: Response, q: Q = Depends(query_params)) -> dict:
+    return _out(request, response, _ana(request).audience(q), q)
+
+
+@router.get("/analytics/population", tags=["analytics"], summary="ONS population by UK nation and age band")
+def analytics_population(request: Request, response: Response, q: Q = Depends(query_params)) -> dict:
+    return _out(request, response, _ana(request).population(q), q)
+
+
+@router.get("/analytics/demographics", tags=["analytics"], summary="Audience and population by age group")
+def analytics_demographics(request: Request, response: Response, q: Q = Depends(query_params)) -> dict:
+    return _out(request, response, _ana(request).demographics(q), q)
+
+
+@router.get("/analytics/regions", tags=["analytics"], summary="Population and audience by UK nation")
+def analytics_regions(request: Request, response: Response, q: Q = Depends(query_params)) -> dict:
+    return _out(request, response, _ana(request).regions(q), q)
+
+
+@router.get("/analytics/channels", tags=["analytics"], summary="Discovered TV channels with schedule and audience stats")
+def analytics_channels(request: Request, response: Response, q: Q = Depends(query_params),
+                       search: str | None = Query(None, max_length=60),
+                       sort: Literal["broadcasts", "name", "programmes", "audience"] = "broadcasts") -> dict:
+    svc(request).ensure_fresh()
+    return _out(request, response, _ana(request).channels(q, "tv", search, sort), q)
+
+
+@router.get("/analytics/channels/{channel_id}", tags=["analytics"], summary="One channel or platform in detail")
+def analytics_channel(channel_id: str, request: Request, response: Response,
+                      q: Q = Depends(query_params_path)) -> dict:
+    if not channel_id or len(channel_id) > 80 or not all(c.isalnum() or c == "-" for c in channel_id):
+        raise HTTPException(422, "invalid channel id")
+    result = _ana(request).channel(q, channel_id)
+    if result is None:
+        raise HTTPException(404, "Channel not found in the selected period")
+    return _out(request, response, result, q)
+
+
+@router.get("/analytics/streaming", tags=["analytics"], summary="Streaming platforms, schedules and popularity rankings")
+def analytics_streaming(request: Request, response: Response, q: Q = Depends(query_params)) -> dict:
+    svc(request).ensure_fresh()
+    return _out(request, response, _ana(request).streaming(q), q)
+
+
+@router.get("/analytics/market-share", tags=["analytics"], summary="Audience share (if measured) and schedule share")
+def analytics_market_share(request: Request, response: Response, q: Q = Depends(query_params)) -> dict:
+    return _out(request, response, _ana(request).market_share(q), q)
+
+
+@router.get("/analytics/trends", tags=["analytics"], summary="Trend for one metric")
+def analytics_trends(request: Request, response: Response, q: Q = Depends(query_params)) -> dict:
+    return _out(request, response, _ana(request).trends(q), q)
+
+
+def _safe_cell(v):
+    if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + v  # neutralise spreadsheet formula injection
+    return v
+
+
+@router.get("/analytics/export", tags=["analytics"], summary="Export a dataset as CSV or JSON with provenance")
+def analytics_export(request: Request, q: Q = Depends(query_params),
+                     dataset: Literal["channels", "schedule", "trends"] = "channels",
+                     format: Literal["csv", "json"] = "csv") -> Response:
+    cols, rows, meta = _ana(request).export_rows(q, dataset)
+    name = f"{dataset}-{meta['range']['start_date']}_{meta['range']['end_date']}.{format}"
+    headers = {"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"}
+    if format == "json":
+        return JSONResponse({"dataset": dataset, **meta, "rows": rows}, headers=headers)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(cols)
+    for r in rows:
+        w.writerow([_safe_cell(r.get(c)) for c in cols])
+    buf.write("# Source: " + "; ".join(f"{p['source']} ({p['classification']})" for p in meta["provenance"]) + "\n")
+    return Response(buf.getvalue(), media_type="text/csv; charset=utf-8", headers=headers)
+
+
 # -- ingestion (protected) ------------------------------------------------------------------
 @router.get("/ingestion/runs", tags=["ingestion"], summary="Recent ingestion runs")
 def ingestion_runs(request: Request, limit: int = Query(20, ge=1, le=100)) -> dict:
@@ -166,6 +342,59 @@ def ingestion_refresh(request: Request, mode: Literal["incremental", "full"] = "
     principal = require(request, cfg(request), "operator")
     log(logger, logging.INFO, "refresh_requested", role=principal.role, via=principal.via, mode=mode)
     return svc(request).refresh("api", mode)
+
+
+def _guard_source(call, request: Request, principal_role="operator", what=""):
+    p = require(request, cfg(request), principal_role)
+    log(logger, logging.INFO, "source_refresh_requested", what=what, role=p.role, via=p.via)
+    try:
+        return call()
+    except Exception as exc:  # report upstream failures without leaking internals
+        log(logger, logging.WARNING, "source_refresh_failed", what=what, error=type(exc).__name__)
+        raise HTTPException(502, f"{what} refresh failed: {type(exc).__name__}") from None
+
+
+@router.post("/ingestion/population/refresh", tags=["ingestion"], summary="Load ONS population (operator)")
+def refresh_population(request: Request) -> dict:
+    return _guard_source(lambda: service_mod.refresh_population(svc(request)), request, "operator", "ONS population")
+
+
+@router.post("/ingestion/rankings/refresh", tags=["ingestion"], summary="Load Netflix UK Top 10 (operator)")
+def refresh_rankings(request: Request) -> dict:
+    return _guard_source(lambda: service_mod.refresh_rankings(svc(request)), request, "operator", "Netflix rankings")
+
+
+@router.post("/ingestion/youtube/refresh", tags=["ingestion"], summary="Load YouTube statistics (operator)")
+def refresh_youtube(request: Request) -> dict:
+    return _guard_source(lambda: service_mod.refresh_youtube(svc(request)), request, "operator", "YouTube")
+
+
+@router.post("/ingestion/backfill", tags=["ingestion"], summary="Backfill historical schedule dates (operator)")
+def backfill(request: Request, start_date: str = Query(..., pattern=DATE), end_date: str = Query(..., pattern=DATE)) -> dict:
+    require(request, cfg(request), "operator")
+    try:
+        start, end = date.fromisoformat(start_date), date.fromisoformat(end_date)
+    except ValueError:
+        raise HTTPException(422, "invalid date") from None
+    if end < start or (end - start).days > 30:
+        raise HTTPException(422, "range must be 1-31 days (call repeatedly for longer history)")
+    dates = [(start + timedelta(days=i)).isoformat() for i in range((end - start).days + 1)]
+    return svc(request).refresh("api", "backfill", dates)
+
+
+@router.post("/ingestion/audience/import", tags=["ingestion"],
+             summary="Import real audience measurements as CSV (admin only)")
+async def import_audience(request: Request, source: str = Query(..., min_length=2, max_length=100),
+                          classification: Literal["Official audience measurement", "Historical viewing data"] = Query(...),
+                          measurement_type: str = Query(..., min_length=3, max_length=200)) -> dict:
+    require(request, cfg(request), "admin")
+    body = await request.body()
+    if len(body) > 10_000_000:
+        raise HTTPException(413, "CSV too large (max 10 MB)")
+    try:
+        return service_mod.import_audience(svc(request), body.decode("utf-8-sig"), source, classification, measurement_type)
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise HTTPException(422, str(exc)) from None
 
 
 @router.get("/ingestion/cron", tags=["ingestion"], include_in_schema=False)

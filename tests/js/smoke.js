@@ -5,13 +5,16 @@ const fs = require('fs');
 const path = require('path');
 const base = process.argv[2] || 'http://127.0.0.1:8051';
 const web = path.join(__dirname, '..', '..', 'dashboard', 'web');
-const SECTIONS = ['overview', 'uk-tv', 'streaming', 'schedule', 'catalogue', 'audience', 'ingestion', 'monitoring', 'quality', 'health'];
+const SECTIONS = ['overview', 'channels', 'weekly', 'monthly', 'yearly', 'population', 'uk-tv', 'streaming', 'schedule', 'catalogue', 'audience', 'ingestion', 'monitoring', 'quality', 'health'];
+const DEMO = process.argv[3] === 'demo';
 (async () => {
-  const html = fs.readFileSync(path.join(web, 'index.html'), 'utf8').replace(/<script src[^>]*><\/script>/, '').replace(/<link[^>]*>/g, '');
+  const html = fs.readFileSync(path.join(web, 'index.html'), 'utf8').replace(/<script src[^>]*><\/script>/g, '').replace(/<link[^>]*>/g, '');
   const dom = new JSDOM(html, { url: base + '/', runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window; const errors = [];
   w.fetch = (u, o) => fetch(base + u, o); w.matchMedia = () => ({ matches: false }); w.scrollTo = () => {};
   w.addEventListener('error', (e) => errors.push(e.message));
+  if (DEMO) w.localStorage.setItem('filters', JSON.stringify({ preset: 'last_30_days', demo: true, compare: true, granularity: 'day' }));
+  w.eval(fs.readFileSync(path.join(web, 'components.js'), 'utf8'));
   w.eval(fs.readFileSync(path.join(web, 'app.js'), 'utf8'));
   let failed = false;
   for (const s of SECTIONS) {

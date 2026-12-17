@@ -4,6 +4,7 @@ name: Scheduled TV ingestion
 on:
   schedule:
     - cron: '17 * * * *'
+    - cron: '17 6 * * 1'
   workflow_dispatch:
 permissions:
   contents: read
@@ -12,6 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   refresh:
+    if: github.event.schedule != '17 6 * * 1'
     runs-on: ubuntu-latest
     steps:
       - name: Trigger refresh
@@ -24,3 +26,19 @@ jobs:
           fi
           curl --fail-with-body --silent --show-error --max-time 120 --retry 3 --retry-delay 10 \
             -X POST -H "X-API-Key: $OPERATOR_API_KEY" "$APP_URL/api/v1/ingestion/refresh"
+
+  weekly-sources:
+    # Netflix Top 10 is published weekly and ONS population annually; refresh both weekly (idempotent).
+    if: github.event.schedule == '17 6 * * 1' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refresh rankings and population
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          OPERATOR_API_KEY: ${{ secrets.OPERATOR_API_KEY }}
+        run: |
+          [ -n "$APP_URL" ] && [ -n "$OPERATOR_API_KEY" ] || { echo "secrets not configured; skipping"; exit 0; }
+          for p in rankings population; do
+            curl --fail-with-body --silent --show-error --max-time 180 --retry 2 -X POST \
+              -H "X-API-Key: $OPERATOR_API_KEY" "$APP_URL/api/v1/ingestion/$p/refresh"
+          done

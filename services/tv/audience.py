@@ -58,6 +58,9 @@ class TVmazeProvider(AudienceProvider):
 class _Planned(AudienceProvider):
     ID = NAME = PROVIDER = MEASURE = FREQ = CLASS = LICENCE = ATTR = NOTES = ""
 
+    FIGURES = True
+    ON_STATUS = "enabled_not_implemented"
+
     def __init__(self, enabled: bool):
         self.enabled = enabled
 
@@ -65,18 +68,20 @@ class _Planned(AudienceProvider):
         return [DatasetDescriptor(
             id=self.ID, provider=self.PROVIDER, name=self.NAME, measurement_type=self.MEASURE,
             refresh_frequency=self.FREQ, classification=self.CLASS,
-            status="enabled_not_implemented" if self.enabled else "disabled",
-            provides_viewing_figures=True, licence=self.LICENCE, attribution=self.ATTR, notes=self.NOTES)]
+            status=self.ON_STATUS if self.enabled else "disabled",
+            provides_viewing_figures=self.FIGURES, licence=self.LICENCE, attribution=self.ATTR, notes=self.NOTES)]
 
 
 class BARBPublicProvider(_Planned):
+    ON_STATUS = "enabled_import_only"
     ID, PROVIDER = "barb-public", "BARB"
     NAME = "BARB public viewing datasets (weekly top programmes)"
     MEASURE = "Panel-based measured viewing (official UK industry currency, published weekly)"
     FREQ, CLASS = "Weekly (published by BARB)", "Official published statistics"
     LICENCE = "BARB terms of use apply; review before redistributing"
     ATTR = "Source: BARB"
-    NOTES = "Not implemented. Weekly published data is not real-time."
+    NOTES = ("Import-only: an administrator can load BARB public figures as CSV (POST /api/v1/ingestion/audience/import). "
+             "No automatic scraping. Weekly published data is not real-time.")
 
 
 class BARBLicensedProvider(_Planned):
@@ -90,27 +95,42 @@ class BARBLicensedProvider(_Planned):
 
 
 class YouTubeProvider(_Planned):
+    FIGURES, ON_STATUS = False, "active"
     ID, PROVIDER = "youtube-data-api", "YouTube"
     NAME = "YouTube Data API (video view counts)"
     MEASURE = "Platform-reported video views (not UK TV audience measurement)"
     FREQ, CLASS = "On demand, subject to API quota", "Public platform statistics"
     LICENCE = "YouTube API Services Terms of Service"
     ATTR = "Source: YouTube Data API"
-    NOTES = "Not implemented. Requires an API key and quota."
+    NOTES = "Implemented for configured video IDs (YOUTUBE_VIDEO_IDS) when YOUTUBE_API_KEY is set. Platform-reported views, not UK TV audience."
 
 
 class NetflixTop10Provider(_Planned):
+    FIGURES, ON_STATUS = False, "active"
     ID, PROVIDER = "netflix-top10", "Netflix"
     NAME = "Netflix Top 10 datasets"
     MEASURE = "Platform-published weekly view rankings (not UK TV audience measurement)"
     FREQ, CLASS = "Weekly (published by Netflix)", "Publicly published statistics"
     LICENCE = "Netflix published-data terms apply; review before redistributing"
     ATTR = "Source: Netflix Top 10"
-    NOTES = "Not implemented. Weekly published data is not real-time."
+    NOTES = "Implemented (UK weekly rankings TSV). Rankings are NOT viewer counts."
+
+
+class ONSPopulationProvider(AudienceProvider):
+    """Official population denominators (not an audience source)."""
+
+    def descriptors(self) -> list[DatasetDescriptor]:
+        return [DatasetDescriptor(
+            id="ons-population", provider="Office for National Statistics",
+            name="Mid-year population estimates by nation and age", measurement_type="Official population estimates",
+            refresh_frequency="Annual (ONS release)", classification="Official population statistics", status="active",
+            provides_viewing_figures=False, licence="Open Government Licence v3.0",
+            attribution="Source: Office for National Statistics. Contains public sector information licensed under the OGL v3.0",
+            notes="Used as a denominator only when the audience source uses the same nation and age bands.")]
 
 
 def registry(settings: Settings) -> list[AudienceProvider]:
-    return [TVmazeProvider(settings.tvmaze_enabled), BARBPublicProvider(settings.barb_enabled),
+    return [TVmazeProvider(settings.tvmaze_enabled), ONSPopulationProvider(), BARBPublicProvider(settings.barb_enabled),
             BARBLicensedProvider(settings.barb_enabled), YouTubeProvider(settings.youtube_enabled),
             NetflixTop10Provider(settings.netflix_enabled)]
 

@@ -116,12 +116,13 @@ def test_bigquery_sink_called_and_failure_does_not_fail_ingestion(tmp_path):
 
     class FakeBQ:
         def insert_rows_json(self, table, rows, row_ids=None):
-            inserted.append((table, len(rows), len(row_ids)))
+            inserted.append((table, len(rows), len(row_ids or [])))
             return []
     svc, _ = make_service(tmp_path)
     svc.pipeline.sink = BigQuerySink("proj.tv", client=FakeBQ())
     assert svc.refresh()["status"] == "success"
-    assert {t for t, *_ in inserted} == {"proj.tv.tv_programmes", "proj.tv.tv_episodes"}
+    assert {t for t, *_ in inserted} == {"proj.tv.tv_programmes", "proj.tv.tv_episodes", "proj.tv.fact_tv_schedule",
+                                         "proj.tv.dim_channel"}
 
     class BrokenBQ:
         def insert_rows_json(self, *a, **k):
@@ -129,3 +130,16 @@ def test_bigquery_sink_called_and_failure_does_not_fail_ingestion(tmp_path):
     svc.pipeline.sink = BigQuerySink("proj.tv", client=BrokenBQ())
     assert svc.refresh()["status"] == "success"
     assert any("bigquery" in (r["error"] or "") for r in svc.store.runs(1))
+
+
+def test_warehouse_rows_are_schema_validated_and_shaped_for_facts():
+    from services.tv.bigquery import to_dim_channel, to_fact_schedule, validate_rows
+    ep = {"episode_id": 1, "programme_id": 2, "network": "BBC One", "streaming_platform": None, "schedule_kind": "tv",
+          "broadcast_date": "2026-07-01", "airstamp": "2026-07-01T19:00:00Z", "broadcast_time": "20:00", "runtime": 30,
+          "ingested_at": "t", "country": "GB"}
+    facts = to_fact_schedule([ep, {**ep, "episode_id": 2, "broadcast_date": None}])
+    assert len(facts) == 1 and facts[0]["channel_id"] == "bbc-one" and facts[0]["platform_id"] is None
+    assert to_dim_channel([ep, ep]) == [{"channel_id": "bbc-one", "name": "BBC One", "kind": "tv", "country": "GB"}]
+    validate_rows("fact_tv_schedule", facts)
+    with pytest.raises(ValueError):
+        validate_rows("fact_tv_schedule", [{**facts[0], "surprise": 1}])

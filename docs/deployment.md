@@ -1,13 +1,13 @@
 # Deployment
 
-## Local development (port 8051)
+## Local development
 
 ```bash
 python -m venv .venv && . .venv/bin/activate
 pip install -e '.[dev]'
 cp .env.example .env            # then export values, or: set -a; . ./.env; set +a
 export ADMIN_API_KEY=$(python -c "import secrets; print(secrets.token_urlsafe(32))")
-make dev                        # http://localhost:8051  (dashboard)   /docs (Swagger UI)
+make dev                        # http://localhost:8000  (TV dashboard)  /docs (Swagger UI); PORT=8061 make dev to change
 make tv-refresh                 # one ingestion pass from the CLI
 make test lint                  # quality gates
 ```
@@ -15,7 +15,9 @@ make test lint                  # quality gates
 Without keys configured, protected endpoints return 401. For throw-away local work only, set
 `ADMIN_AUTH_REQUIRED=false`; this is ignored when `VERCEL_ENV=production` or on Cloud Run (`K_SERVICE`).
 
-The Streamlit dashboard for the synthetic event stream is unchanged (`make` targets / `compose.dashboard.yml`, port 8501).
+The Streamlit dashboard for the synthetic event stream is unchanged. If you run it on port 8051
+(`streamlit run dashboard/app.py --server.port 8051`) it keeps that port; the TV dashboard defaults to 8000 so the two do not collide.
+The container image serves the TV dashboard on its `PORT` (8080).
 
 ## Vercel (public, read-only dashboard)
 
@@ -34,7 +36,7 @@ The Streamlit dashboard for the synthetic event stream is unchanged (`make` targ
 
 ```bash
 docker build -t media-platform .
-docker run --rm -p 127.0.0.1:8051:8080 -e ADMIN_API_KEY=... media-platform
+docker run --rm -p 127.0.0.1:8000:8080 -e ADMIN_API_KEY=... media-platform
 ```
 
 The image runs as a non-root user and includes the dashboard assets.
@@ -66,3 +68,26 @@ A BigQuery failure never fails the local ingestion; it is logged and recorded on
 
 `ci.yml` (lint, tests, Docker builds, dashboard render smoke test, Terraform validate), `security.yml` (pip-audit, bandit,
 CodeQL, weekly), `scheduled-ingestion.yml` (hourly refresh), `dependabot.yml` (pip, Actions, Terraform, Docker).
+
+## Analytics data sources and scheduling
+
+| Job | Command / endpoint | Suggested cadence |
+|---|---|---|
+| TV schedule (TVmaze) | `POST /api/v1/ingestion/refresh` or `python -m services.tv.cli refresh` | hourly |
+| ONS population | `POST /api/v1/ingestion/population/refresh` or `... cli population` | weekly (data changes annually) |
+| Netflix UK Top 10 | `POST /api/v1/ingestion/rankings/refresh` or `... cli rankings` | weekly (downloads a ~33 MB file: use the CLI/Cloud Run Job rather than a serverless request when possible) |
+| YouTube | `POST /api/v1/ingestion/youtube/refresh` | per quota |
+| History backfill | `POST /api/v1/ingestion/backfill?start_date=&end_date=` | on demand |
+| Real audience data | `POST /api/v1/ingestion/audience/import` (admin, CSV) | when BARB data is released |
+
+`.github/workflows/scheduled-ingestion.yml` runs the hourly schedule refresh and a weekly rankings + population refresh.
+
+## Warehouse (BigQuery)
+
+`infrastructure/warehouse.tf` defines `dim_date` (generated view), `dim_channel`, `dim_programme`, `dim_platform`, `dim_region`,
+`dim_demographic` and the day-partitioned, clustered facts `fact_tv_schedule`, `fact_audience_viewing`, `fact_population`,
+`fact_streaming_rankings`, `fact_api_ingestion`. The sink validates every row against the column contract before loading (schema
+drift fails loudly), loads only rows from the current run (incremental) with row-id de-duplication, and `fact_tv_schedule_latest`
+de-duplicates exactly. `audience_daily_additive` exposes only additive measures, so unique viewers cannot be double counted by
+mistake. Currently the schedule facts and `dim_channel` are loaded automatically; loaders for the other facts are defined as
+contracts but not yet wired (see Known limitations in the PR description).

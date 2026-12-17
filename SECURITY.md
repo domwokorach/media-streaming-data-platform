@@ -72,6 +72,18 @@ Please include the affected component, version or commit, reproduction steps and
 Residual risks: in-memory rate limits and caches are per instance; the shared API keys are bearer secrets (rotate on exposure; no per-user
 identity or audit trail); TVmaze content is third-party and is escaped/validated but not otherwise vetted.
 
+### Analytics additions
+
+| Control | Implementation |
+| --- | --- |
+| Data integrity | Audience classification is mandatory on every observation; only "Official audience measurement" / "Historical viewing data" can be imported (admin only); rows are validated one by one; synthetic data exists only behind `DEMO_MODE_ENABLED` and a request flag, is bannered in the UI and never persisted |
+| Misleading figures | Unavailable metrics are `N/A`; reach is non-additive; population reach needs matching nation and age band; rankings are never presented as viewers |
+| Third-party keys | `YOUTUBE_API_KEY` is read from the environment only, sent to Google, and is redacted from logs and request records (tested) |
+| Export | CSV cells starting with `=`, `+`, `-`, `@` are prefixed to prevent spreadsheet formula injection; exports carry provenance |
+| Heavy jobs | Source refreshes and backfill are operator-only, bounded (31 days per call, 10 MB CSV) and rate limited |
+| Supply chain | ONS boundary file is a pinned static asset with attribution; Netflix/ONS downloads are HTTPS-only |
+| Demo gating | `?demo=true` returns 403 unless `DEMO_MODE_ENABLED=true` |
+
 ## Credential management
 
 **Never commit** any of the following:

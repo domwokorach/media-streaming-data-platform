@@ -108,8 +108,10 @@ class Pipeline:
     def __init__(self, settings: Settings, client: TVmazeClient, store: Store, sink=None):
         self.s, self.client, self.store, self.sink = settings, client, store, sink
 
-    def _plan(self, mode: str) -> list[tuple[str, str | None, str | None]]:
+    def _plan(self, mode: str, dates: list[str] | None = None) -> list[tuple[str, str | None, str | None]]:
         """Return (kind, country, date) fetches for the mode."""
+        if dates:
+            return [(k, self.s.country, d) for d in dates for k in ("tv", "streaming")]
         days = {"lazy": 1, "incremental": 2, "full": 7}.get(mode, 2)
         today = utcnow().date()
         plan: list[tuple[str, str | None, str | None]] = []
@@ -120,7 +122,7 @@ class Pipeline:
                 plan.append(("streaming", "", d))  # global streaming schedule
         return plan
 
-    def run(self, trigger: str = "manual", mode: str = "incremental") -> dict:
+    def run(self, trigger: str = "manual", mode: str = "incremental", dates: list[str] | None = None) -> dict:
         if not self.s.tvmaze_enabled:
             return {"status": "disabled", "programmes": 0, "episodes": 0}
         run_id = self.store.start_run(trigger, mode)
@@ -130,7 +132,7 @@ class Pipeline:
         episodes: dict[int, dict] = {}
         rejected = duplicates = failures = 0
         errors: list[str] = []
-        for kind, country, date in self._plan(mode):
+        for kind, country, date in self._plan(mode, dates):
             try:
                 if kind == "tv":
                     items = self.client.schedule(country, date)
@@ -146,9 +148,9 @@ class Pipeline:
             rejected += part["rejected"]
             duplicates += part["duplicates"]
         refreshed = 0
-        if mode != "lazy" and failures == 0:
+        if mode not in ("lazy", "backfill") and failures == 0:
             refreshed = self._refresh_updated(programmes, ingested_at)
-        total_calls = len(self._plan(mode))
+        total_calls = len(self._plan(mode, dates))
         have_cache = self.store.counts()["tv_programmes"] > 0
         if failures == total_calls:
             status = "failed"

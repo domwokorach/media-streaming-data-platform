@@ -12,7 +12,8 @@ from tests.tv_support import make_service
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "dashboard" / "web"
-SECTIONS = ["Platform Overview", "UK Television", "Streaming Platforms", "TV Schedule", "Programme Catalogue",
+SECTIONS = ["TV Channels", "Weekly Analytics", "Monthly Analytics", "Yearly Analytics", "UK Population & Audience",
+            "Platform Overview", "UK Television", "Streaming Platforms", "TV Schedule", "Programme Catalogue",
             "Audience Analytics", "Data Ingestion", "API Monitoring", "Data Quality", "System Health"]
 
 
@@ -21,14 +22,15 @@ def test_dashboard_served_to_browsers_and_json_to_clients(tmp_path):
     c = TestClient(create_app(object(), svc))
     html = c.get("/", headers={"accept": "text/html"})
     assert html.status_code == 200 and "text/html" in html.headers["content-type"]
-    assert "Media Streaming" in html.text and "/assets/app.js" in html.text
+    assert "Media Streaming" in html.text and "/assets/app.js" in html.text and "/assets/components.js" in html.text
     assert c.get("/", headers={"accept": "application/json"}).json()["status"] == "operational"
     assert c.get("/dashboard").status_code == 200 and c.get("/snapshot").status_code == 200
     assert c.get("/assets/app.js").status_code == 200 and c.get("/assets/app.css").status_code == 200
 
 
 def test_dashboard_has_every_section_and_required_ui():
-    js, html, css = (WEB / "app.js").read_text(), (WEB / "index.html").read_text(), (WEB / "app.css").read_text()
+    js = (WEB / "app.js").read_text() + (WEB / "components.js").read_text()
+    html, css = (WEB / "index.html").read_text(), (WEB / "app.css").read_text()
     for title in SECTIONS:
         assert f"'{title}'" in js, title
     assert "Material+Symbols" in html and 'data-theme="dark"' in html
@@ -39,9 +41,9 @@ def test_dashboard_has_every_section_and_required_ui():
 
 
 def test_dashboard_never_injects_raw_html():
-    js = (WEB / "app.js").read_text()
+    js = (WEB / "app.js").read_text() + (WEB / "components.js").read_text()
     assert not re.search(r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(", js.replace("w.eval", ""))
-    assert "<script>" not in (WEB / "index.html").read_text().replace('<script src="/assets/app.js" defer></script>', "")
+    assert "<script>" not in (WEB / "index.html").read_text().replace('<script src="/assets/app.js" defer></script>', "").replace('<script src="/assets/components.js" defer></script>', "")
 
 
 def test_vercel_config_and_entrypoint():
@@ -87,3 +89,47 @@ def test_workflows_are_valid_yaml_and_scheduled_ingestion_exists():
 def test_dockerfile_ships_dashboard_assets_and_runs_unprivileged():
     text = (ROOT / "Dockerfile").read_text()
     assert "dashboard/web" in text and "USER appuser" in text
+
+
+COMPONENTS = ["DateRangePicker", "PeriodSelector", "MetricCard", "Sparkline", "AudienceLineChart", "ViewingAreaChart",
+              "ChannelBarChart", "MarketShareChart", "PopulationMap", "DemographicsChart", "ViewingHeatmap", "ChannelSelector",
+              "ChannelCard", "DataTable", "SearchInput", "FilterPanel", "SourceBadge", "StatusIndicator", "LoadingSkeleton",
+              "EmptyState", "ErrorAlert", "ExportButton", "ThemeToggle"]
+
+
+def test_component_library_exports_every_required_component():
+    js = (WEB / "components.js").read_text()
+    exported = js[js.index("window.UI = {"):]
+    for name in COMPONENTS:
+        assert re.search(rf"\b{name}\b", exported), name
+
+
+def test_responsive_and_accessible_styles_present():
+    css = (WEB / "app.css").read_text()
+    assert "@media(max-width:860px)" in css and "prefers-reduced-motion" in css and ":focus-visible" in css
+    html = (WEB / "index.html").read_text()
+    assert 'name="viewport"' in html and 'class="skip"' in html and 'aria-label="Primary"' in html
+
+
+def test_uk_boundaries_are_official_ons_with_attribution():
+    geo = json.loads((WEB / "uk-countries.geojson").read_text())
+    assert sorted(f["properties"]["code"] for f in geo["features"]) == ["E92000001", "N92000002", "S92000003", "W92000004"]
+    assert "Office for National Statistics" in geo["attribution"] and "Open Government Licence" in geo["attribution"]
+
+
+def test_terraform_defines_warehouse_tables_with_partitioning_and_clustering():
+    tf = (ROOT / "infrastructure" / "warehouse.tf").read_text()
+    for table in ["fact_tv_schedule", "fact_audience_viewing", "fact_population", "fact_streaming_rankings",
+                  "fact_api_ingestion", "dim_date", "dim_channel", "dim_programme", "dim_platform", "dim_region", "dim_demographic"]:
+        assert re.search(rf"\b{table}\b", tf), table
+    assert "time_partitioning" in tf and "clustering" in tf
+
+
+@pytest.mark.skipif(not __import__("shutil").which("node"), reason="node not installed")
+def test_charts_render_in_jsdom():
+    import os
+    r = subprocess.run(["node", str(ROOT / "tests" / "js" / "charts.test.js")], capture_output=True, text=True,
+                       env={**os.environ, "NODE_PATH": os.environ.get("NODE_PATH", "")})
+    if "Cannot find module 'jsdom'" in r.stderr:
+        pytest.skip("jsdom not installed (npm i --no-save jsdom)")
+    assert r.returncode == 0, r.stdout + r.stderr

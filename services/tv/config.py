@@ -44,10 +44,13 @@ class Settings:
     cors_origins: tuple[str, ...] = ()
     bigquery_dataset: str = ""
     lazy_refresh: bool = True
+    demo_mode_enabled: bool = False
+    youtube_video_ids: tuple[str, ...] = ()
     # Secrets come from the environment / a secrets manager only.
     admin_api_key: str = field(default="", repr=False)
     operator_api_key: str = field(default="", repr=False)
     cron_secret: str = field(default="", repr=False)
+    youtube_api_key: str = field(default="", repr=False)
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -72,6 +75,9 @@ class Settings:
             cors_origins=origins,
             bigquery_dataset=os.getenv("BIGQUERY_TV_DATASET", ""),
             lazy_refresh=_bool("TV_LAZY_REFRESH", True),
+            demo_mode_enabled=_bool("DEMO_MODE_ENABLED", False),
+            youtube_video_ids=tuple(v.strip() for v in os.getenv("YOUTUBE_VIDEO_IDS", "").split(",") if v.strip()),
+            youtube_api_key=os.getenv("YOUTUBE_API_KEY", ""),
             admin_api_key=os.getenv("ADMIN_API_KEY", ""),
             operator_api_key=os.getenv("OPERATOR_API_KEY", ""),
             cron_secret=os.getenv("CRON_SECRET", ""),

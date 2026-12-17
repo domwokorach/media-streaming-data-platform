@@ -43,11 +43,11 @@ Set `DASHBOARD_PUBLIC=false` to require an API key for every endpoint above exce
 ## Examples
 
 ```bash
-curl 'http://localhost:8051/api/v1/tv/schedule?channel=BBC%20One&date_from=2026-12-17&limit=5'
-curl 'http://localhost:8051/api/v1/tv/programmes?genre=Drama&sort=rating&limit=12'
-curl 'http://localhost:8051/api/v1/tv/search?q=eastenders'
-curl 'http://localhost:8051/api/v1/analytics/summary'
-curl -X POST -H "X-API-Key: $OPERATOR_API_KEY" 'http://localhost:8051/api/v1/ingestion/refresh?mode=full'
+curl 'http://localhost:8000/api/v1/tv/schedule?channel=BBC%20One&date_from=2026-12-17&limit=5'
+curl 'http://localhost:8000/api/v1/tv/programmes?genre=Drama&sort=rating&limit=12'
+curl 'http://localhost:8000/api/v1/tv/search?q=eastenders'
+curl 'http://localhost:8000/api/v1/analytics/summary'
+curl -X POST -H "X-API-Key: $OPERATOR_API_KEY" 'http://localhost:8000/api/v1/ingestion/refresh?mode=full'
 ```
 
 Schedule item (abridged):
@@ -91,3 +91,30 @@ Send the key as `X-API-Key: <key>` or `Authorization: Bearer <key>`.
 provides no viewing counts. BARB (public and licensed), YouTube and Netflix Top 10 providers are declared in
 `services/tv/audience.py` but disabled and unimplemented; enabling the `*_ENABLED` flags only changes their
 reported status to `enabled_not_implemented`. No estimated or simulated viewing data is produced.
+
+
+## Analytics endpoints
+
+All accept: `preset` (`today|yesterday|this_week|last_week|this_month|last_month|last_30_days|last_90_days|this_year|last_year|custom`),
+`start_date`/`end_date` (YYYY-MM-DD, Europe/London calendar dates, together), `granularity` (`day|week|month|quarter|year`),
+`channel_id`, `region` (`england|scotland|wales|northern-ireland`), `age_group` (`4-15|16-24|25-34|35-44|45-54|55-64|65+`),
+`platform`, `metric`, `limit` (1-500), `offset`, `compare` (default true) and `demo` (only when `DEMO_MODE_ENABLED=true`).
+Responses use one envelope: `range`, `previous_range`, `granularity`, `timezone`, `demo`, `notice`, `data`, `provenance[]`
+(source, measurement type, refresh frequency, classification, updated_at, available).
+
+| Path | Returns |
+|---|---|
+| `/analytics/overview` | 12 KPI cards: value, previous, `change_pct`, sparkline, source, classification, `updated_at`, tooltip; unavailable = `display: "N/A"` |
+| `/analytics/daily` `weekly` `monthly` `yearly` | series with previous-period alignment; weekly adds Monday-Sunday breakdown, monthly adds calendar heatmap and weekly rollup, yearly adds month table and year-over-year (`?year=`) |
+| `/analytics/audience` | audience trend and reach for the exact period; `audience_available=false` unless a real source (or demo) supplied data |
+| `/analytics/population` `demographics` `regions` | ONS population by nation and BARB-compatible age band; audience splits only if supplied |
+| `/analytics/channels`, `/analytics/channels/{id}` | channels discovered from the schedule with search, sort, paging, ranking and per-channel detail |
+| `/analytics/streaming` | platform schedule stats plus Netflix UK Top 10 and YouTube statistics (rankings, not viewer counts) |
+| `/analytics/market-share` | audience share (if measured) and, separately, schedule share |
+| `/analytics/trends` | one metric (`metric=`) with direction |
+| `/analytics/range` | resolves a preset to concrete dates |
+| `/analytics/export?dataset=channels\|schedule\|trends&format=csv\|json` | download with provenance; CSV cells are neutralised against formula injection |
+
+Protected ingestion endpoints: `POST /ingestion/population/refresh`, `/rankings/refresh`, `/youtube/refresh`, `/backfill` (operator);
+`POST /ingestion/audience/import` (admin; CSV body; `source`, `classification` in {Official audience measurement, Historical viewing data},
+`measurement_type`).

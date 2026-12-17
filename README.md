@@ -351,7 +351,7 @@ flowchart LR
   SCH[Vercel Cron · GitHub Actions · Cloud Scheduler] -->|authenticated refresh| API
 ```
 
-* **Dashboard** at `/` (local: <http://localhost:8051>): Platform Overview, UK Television, Streaming Platforms, TV Schedule,
+* **Dashboard** at `/` (local: `make dev` → <http://localhost:8000>; port 8051 stays the Streamlit event dashboard): Platform Overview, UK Television, Streaming Platforms, TV Schedule,
   Programme Catalogue, Audience Analytics, Data Ingestion, API Monitoring, Data Quality, System Health.
 * **API** under `/api/v1` with Swagger UI at `/docs`; see [docs/uk-tv-api.md](docs/uk-tv-api.md).
 * **Public and read-only.** Refreshing data and reading logs need an API key (operator/admin roles); with no key configured these fail closed.
@@ -362,14 +362,38 @@ flowchart LR
 ```bash
 pip install -e '.[dev]'
 export ADMIN_API_KEY=$(python -c "import secrets; print(secrets.token_urlsafe(32))")
-make dev                     # dashboard + API on http://localhost:8051
+make dev                     # TV dashboard + API on http://localhost:8000 (PORT=8061 make dev to change)
 make tv-refresh              # ingest from TVmaze via the CLI
-curl localhost:8051/api/v1/tv/schedule?limit=3
-curl -X POST -H "X-API-Key: $ADMIN_API_KEY" localhost:8051/api/v1/ingestion/refresh
+curl localhost:8000/api/v1/tv/schedule?limit=3
+curl -X POST -H "X-API-Key: $ADMIN_API_KEY" localhost:8000/api/v1/ingestion/refresh
 ```
 
 Configuration is in [.env.example](.env.example); deployment (Vercel, Docker, Terraform, scheduling) is in
 [docs/deployment.md](docs/deployment.md). The earlier synthetic-event snapshot page remains available at `/snapshot`.
+
+### Television and audience analytics
+
+The dashboard has a global date filter (Today … Last year, custom range), Day/Week/Month/Quarter/Year granularity and
+previous-period comparison. Sections: Platform Overview, TV Channels (discovered from the schedule), Weekly, Monthly and Yearly
+Analytics, UK Population & Audience (ONS population by nation and age band, with an official ONS-boundary choropleth),
+UK Television, Streaming Platforms, TV Schedule, Programme Catalogue, Audience Analytics and the operational pages.
+
+| Data | Source | Classification | Status |
+| --- | --- | --- | --- |
+| Schedules, channels, programmes | TVmaze | Live API metadata | Live, hourly |
+| Population by nation and age band | ONS mid-year estimates (OGL v3.0) | Official population statistics | Live, load via `population` refresh |
+| Netflix UK Top 10 | Netflix published TSV | Streaming popularity rankings | Live, weekly. Rankings, **not** viewers |
+| YouTube views / concurrent viewers | YouTube Data API | Streaming popularity rankings | Needs `YOUTUBE_API_KEY` + `YOUTUBE_VIDEO_IDS` |
+| Audience viewers, share, viewing hours, demographics, regions | BARB | Official audience measurement | **N/A until you import BARB data** (admin CSV import) or add a licensed adapter |
+| Demo audience figures | Deterministic generator | Synthetic demonstration data | Off. `DEMO_MODE_ENABLED=true` + the "Demo Mode" toggle; every view is bannered |
+
+* Audience metrics show **N/A**, never an estimate. Unique viewers (reach) are non-additive and shown only for the exact period they were
+  measured for; viewing hours are summed, average audiences are averaged, channel audiences are never summed into a total.
+* Population reach is computed only when a measured reach exists for the same nation **and** age band as the ONS population.
+* Load real BARB figures with `python -m services.tv.cli import-audience file.csv --source BARB --classification "Official audience measurement" --measurement-type "..."`
+  (CSV columns: `date, period_type, channel, programme, region, age_group, measure, value, unit`). Check BARB's licence terms first.
+* History accumulates as the hourly job runs; `python -m services.tv.cli backfill --start YYYY-MM-DD --end YYYY-MM-DD` loads past schedule days (max 31 per call).
+* Full endpoint list: [docs/uk-tv-api.md](docs/uk-tv-api.md).
 
 ## Application endpoints
 

@@ -30,10 +30,12 @@ jobs:
       - run: node --check dashboard/web/app.js
       - name: Render every dashboard section against a live API (TVmaze reachable)
         run: |
-          SQLITE_PATH=/tmp/ci.db python -m uvicorn services.ingestion.main:app --port 8051 &
+          SQLITE_PATH=/tmp/ci.db DEMO_MODE_ENABLED=true python -m uvicorn services.ingestion.main:app --port 8051 &
           for i in $(seq 1 20); do curl -fs localhost:8051/api/v1/health && break; sleep 1; done
           npm i --no-save jsdom
+          node tests/js/charts.test.js
           node tests/js/smoke.js http://127.0.0.1:8051
+          node tests/js/smoke.js http://127.0.0.1:8051 demo
   terraform:
     runs-on: ubuntu-latest
     defaults:
