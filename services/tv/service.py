@@ -72,6 +72,9 @@ class TVService:
         self.youtube = YouTubeLive(settings, self.ext, self.providers)
         self.poller: BackgroundPoller | None = None
         self._last_ons_attempt: float | None = None
+        self._last_rankings_sync: float | None = None
+        self._rankings_lock = threading.Lock()
+        self.rankings_error: str | None = None
         self._lock = threading.Lock()
         self._last_lazy_attempt: float | None = None
         self.started_at = utcnow()
@@ -119,8 +122,46 @@ class TVService:
 
         threading.Thread(target=load, name="ons-load", daemon=True).start()
 
+    def ensure_rankings(self) -> None:
+        """Keep this instance's Netflix rankings in step with the shared BigQuery copy.
+
+        Serverless instances start empty, so the warehouse is the single source of truth: an empty instance retries
+        every minute, a populated one re-checks every 30 minutes (another instance may have loaded a newer week).
+        """
+        sink = self.pipeline.sink
+        if not self.settings.netflix_enabled or sink is None or not hasattr(sink, "read_rankings"):
+            return
+        have = bool(self.ext.rankings(source=platform.RANKINGS_SOURCE, weeks=1))
+        wait = 1800 if have else 60
+        if self._last_rankings_sync is not None and time.monotonic() - self._last_rankings_sync < wait:
+            return
+        if not self._rankings_lock.acquire(blocking=False):      # another request is already syncing
+            return
+        try:
+            self._last_rankings_sync = time.monotonic()
+            rows = sink.read_rankings(platform.RANKINGS_SOURCE, weeks=1)
+            if rows:
+                self.ext.replace_rankings(rows)
+            self.rankings_error = None
+        except Exception as exc:  # recorded as a provider state; the last good local copy keeps being served
+            self.rankings_error = type(exc).__name__
+            log(logger, logging.WARNING, "rankings_warehouse_read_failed", error=self.rankings_error)
+        finally:
+            self._rankings_lock.release()
+
+    def store_rankings_in_warehouse(self, rows: list[dict]) -> dict:
+        sink = self.pipeline.sink
+        if sink is None or not hasattr(sink, "write_rankings"):
+            return {"status": "disabled"}
+        try:
+            return {"status": "success", "rows": sink.write_rankings(rows)}
+        except Exception as exc:
+            log(logger, logging.WARNING, "rankings_warehouse_write_failed", error=type(exc).__name__)
+            return {"status": "failed", "error": type(exc).__name__}
+
     def provider_status(self) -> dict:
         self.ensure_population()
+        self.ensure_rankings()
         providers = self.providers.build(self)
         return {"providers": providers, "overall": self.providers.overall(providers), "audience_reason": audience_reason(providers),
                 "generated_at": iso(utcnow()),
@@ -364,7 +405,7 @@ def refresh_population(svc: TVService) -> dict:
 def refresh_rankings(svc: TVService, open_lines=None) -> dict:
     rows = sources.fetch_netflix_uk(open_lines) if open_lines else sources.fetch_netflix_uk()
     svc.ext.replace_rankings(rows)
-    return {"status": "success", "rows": len(rows)}
+    return {"status": "success", "rows": len(rows), "warehouse": svc.store_rankings_in_warehouse(rows)}
 
 
 def refresh_youtube(svc: TVService) -> dict:

@@ -223,19 +223,32 @@ class ProviderBook:
                        "Streaming popularity rankings", licence="Netflix published-data terms apply",
                        attribution="Source: Netflix Top 10. Rankings are not viewer counts.")
         ranks = svc.ext.rankings(source="Netflix Top 10") if s.netflix_enabled else []
+        shared = svc.pipeline.sink is not None and hasattr(svc.pipeline.sink, "read_rankings")
+        store = "BigQuery (shared by all instances)" if shared else "this instance only (not shared)"
+        d["details"] = {"storage": store}
         if not s.netflix_enabled:
             d.update(state="provider_disabled", message="Netflix Top 10 is switched off (NETFLIX_ENABLED=false). Rankings are popularity, never viewers.")
         elif self.is_syncing("netflix-top10"):
             d.update(state="synchronising", message="Downloading the Netflix weekly Top 10 file.")
         elif ranks:
             loaded = max((r["ingested_at"] for r in ranks), default=None)
+            week = max((r["week"] for r in ranks), default=None)
             d["last_success_at"] = loaded
+            d["details"]["latest_week"] = week
             age = _age(loaded, now)
-            d.update(state="stale_data" if age is not None and age > 14 * 86400 else "connected",
-                     message=(f"Rankings from {human_age(age)}." if age is not None and age <= 14 * 86400
-                              else f"The newest Netflix rankings were loaded {human_age(age)}."))
+            where = f" Stored in {store}."
+            if age is not None and age > 14 * 86400:
+                d.update(state="stale_data", message=f"The newest Netflix rankings (week of {week}) were loaded {human_age(age)}.{where}")
+            elif svc.rankings_error:        # served from the last good copy while the warehouse is unreachable
+                d.update(state="stale_data", message=f"Showing the last loaded rankings (week of {week}); BigQuery could not be read ({svc.rankings_error}).{where}")
+            else:
+                d.update(state="connected", message=f"Rankings for the week of {week}, loaded {human_age(age)}.{where}")
+        elif svc.rankings_error:
+            d.update(state="connection_failed", message=f"Rankings are stored in BigQuery, which could not be read ({svc.rankings_error}). Retrying every minute.")
+        elif shared:
+            d.update(state="connecting", message="No Netflix rankings in BigQuery yet. An operator needs to run the Netflix refresh once; every instance then reads them.")
         else:
-            d.update(state="connecting", message="No rankings loaded yet. Run the Netflix refresh (it is a ~33 MB download, so it is not run on page load).")
+            d.update(state="connecting", message="No rankings loaded yet. Run the Netflix refresh (a ~33 MB download, so it is never run on page load). Without a warehouse they exist on this instance only.")
         return self._finish(d)
 
 

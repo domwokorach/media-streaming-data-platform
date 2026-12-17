@@ -162,3 +162,23 @@ resource "google_cloud_scheduler_job" "tv_ingestion" {
     }
   }
 }
+
+# Vercel has no Google Application Default Credentials, so the public dashboard's serverless instances reach the warehouse
+# with this dedicated service account. Least privilege: write/read the tv dataset only, plus run query jobs. The key is
+# created outside Terraform (`gcloud iam service-accounts keys create`) so it never enters state; rotate it regularly.
+resource "google_service_account" "tv_vercel" {
+  account_id   = "tv-vercel-runtime"
+  display_name = "Vercel serverless runtime: tv dataset only"
+}
+
+resource "google_bigquery_dataset_iam_member" "tv_vercel_data" {
+  dataset_id = google_bigquery_dataset.tv.dataset_id
+  role       = "roles/bigquery.dataEditor"
+  member     = "serviceAccount:${google_service_account.tv_vercel.email}"
+}
+
+resource "google_project_iam_member" "tv_vercel_jobs" {
+  project = var.project_id
+  role    = "roles/bigquery.jobUser"
+  member  = "serviceAccount:${google_service_account.tv_vercel.email}"
+}

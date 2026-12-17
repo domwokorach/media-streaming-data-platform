@@ -63,6 +63,7 @@ class Settings:
     operator_api_key: str = field(default="", repr=False)
     cron_secret: str = field(default="", repr=False)
     youtube_api_key: str = field(default="", repr=False)
+    bigquery_credentials_json: str = field(default="", repr=False)   # service-account key JSON; only for hosts without ADC (e.g. Vercel)
     brandfetch_enabled: bool = False
     news_enabled: bool = True
     brandfetch_client_id: str = ""  # public by design (it appears in image URLs); not a secret
@@ -94,6 +95,7 @@ class Settings:
             demo_mode_enabled=_bool("DEMO_MODE_ENABLED", False),
             youtube_video_ids=tuple(v.strip() for v in os.getenv("YOUTUBE_VIDEO_IDS", "").split(",") if v.strip()),
             youtube_api_key=os.getenv("YOUTUBE_API_KEY", "").strip(),
+            bigquery_credentials_json=os.getenv("BIGQUERY_CREDENTIALS_JSON", "").strip(),
             ons_enabled=_bool("ONS_ENABLED", True),
             youtube_poll_seconds=_int("YOUTUBE_REFRESH_INTERVAL", 60, 30),
             youtube_daily_quota=_int("YOUTUBE_DAILY_QUOTA", 10_000, 100),

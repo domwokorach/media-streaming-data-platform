@@ -60,9 +60,35 @@ and scheduler accounts cannot modify infrastructure.
 
 ## BigQuery
 
-Set `BIGQUERY_TV_DATASET=project.tv` and install the cloud extra (`pip install '.[cloud]'`). Each ingestion run appends
+Set `BIGQUERY_TV_DATASET=project.tv` (`google-cloud-bigquery` is a core dependency, so Vercel installs it). Each ingestion run appends
 rows (best-effort insert-id de-duplication); query `tv_programmes_latest` / `tv_episodes_latest` for exact de-duplication.
 A BigQuery failure never fails the local ingestion; it is logged and recorded on the run.
+
+### Netflix rankings as shared storage
+
+Serverless instances have separate, temporary stores, so rankings loaded on one instance were invisible to the next. With BigQuery configured:
+
+1. `POST /api/v1/ingestion/rankings/refresh` (operator) downloads the Netflix file, stores it locally **and appends it to `fact_streaming_rankings`**
+   with a batch load job (free, atomic, and available even without billing). A repeated load adds duplicate rows that the read query removes
+   exactly (latest ingestion wins). A warehouse failure does not fail the refresh; the response reports `warehouse.status`.
+2. Every instance that has no rankings reads the newest week from BigQuery (a small de-duplicating query, retried at most once a minute; a
+   populated instance re-checks every 30 minutes). Nothing is downloaded on page load.
+3. If BigQuery is unreachable the provider shows *Connection failed* (or *Stale data* while the last good copy is still served), with the error
+   type only. Without `BIGQUERY_TV_DATASET` the provider says the rankings exist on that instance only.
+
+Credentials: on Google Cloud (Cloud Run, Cloud Run Jobs) the attached service account is used via Application Default Credentials. On Vercel there
+is no ADC, so supply a **least-privilege** service-account key as the sensitive variable `BIGQUERY_CREDENTIALS_JSON` (BigQuery Data Editor on the `tv`
+dataset and Job User on the project, nothing else) and rotate it; or use workload identity federation if you prefer no long-lived key.
+`terraform apply` must have created the `tv` dataset and `fact_streaming_rankings` table (`infrastructure/tv.tf`, `warehouse.tf`) first. Targeted apply used for this
+project: `terraform apply -target=google_bigquery_dataset.tv -target=google_bigquery_table.wh_fact -target=google_bigquery_table.wh_dim
+-target=google_bigquery_table.tv_programmes -target=google_bigquery_table.tv_episodes -target=google_service_account.tv_vercel
+-target=google_bigquery_dataset_iam_member.tv_vercel_data -target=google_project_iam_member.tv_vercel_jobs`. Create the Vercel key with
+`gcloud iam service-accounts keys create` (never through Terraform, which would store it in state), verify it, store it, then revoke older keys.
+
+**Billing and the BigQuery sandbox.** Without billing a project is in sandbox mode: tables and partitions expire after 60 days and streaming inserts and
+DML are unavailable. Rankings use load jobs, so they work in the sandbox; the schedule sink streams, and backs off for the process after the first
+"streaming not allowed" error. Enable billing to keep data beyond 60 days and to stream the schedule tables. Terraform will then also show the dataset's
+default expiry settings as drift; they were applied by the sandbox, not by this configuration.
 
 ## CI/CD
 

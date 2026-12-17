@@ -294,6 +294,7 @@ def analytics_channel(channel_id: str, request: Request, response: Response,
 @router.get("/analytics/streaming", tags=["analytics"], summary="Streaming platforms, schedules and popularity rankings")
 def analytics_streaming(request: Request, response: Response, q: Q = Depends(query_params)) -> dict:
     svc(request).ensure_fresh()
+    svc(request).ensure_rankings()
     return _out(request, response, _ana(request).streaming(q), q)
 
 
