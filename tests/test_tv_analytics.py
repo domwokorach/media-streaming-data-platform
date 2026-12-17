@@ -323,7 +323,7 @@ def test_brandfetch_logos_are_opt_in_broadcaster_level_and_csp_scoped(tmp_path):
     svc.refresh()
     off = TestClient(create_app(object(), svc))
     assert all(c["logo"] is None for c in off.get("/api/v1/analytics/channels").json()["data"]["items"])
-    assert "https://cdn.brandfetch.io" not in _img_sources(off.get("/api/v1/health").headers["content-security-policy"])
+    assert _img_sources(off.get("/api/v1/health").headers["content-security-policy"]).count("https://cdn.brandfetch.io") == 0
     svc.settings = dataclasses.replace(svc.settings, brandfetch_enabled=True, brandfetch_client_id="CID123")
     a = Analytics(svc)
     assert a.logo_for("BBC One")["url"] == "https://cdn.brandfetch.io/bbc.co.uk?c=CID123"
@@ -331,4 +331,4 @@ def test_brandfetch_logos_are_opt_in_broadcaster_level_and_csp_scoped(tmp_path):
     assert a.logo_for("Netflix") is None and a.logo_for("Dave") is None  # no guessing
     assert a.logo_for("BBC One")["scope"] == "broadcaster"
     c = TestClient(create_app(object(), svc))
-    assert "https://cdn.brandfetch.io" in _img_sources(c.get("/api/v1/health").headers["content-security-policy"])
+    assert _img_sources(c.get("/api/v1/health").headers["content-security-policy"]).count("https://cdn.brandfetch.io") == 1
