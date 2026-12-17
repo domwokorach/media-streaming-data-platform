@@ -1,0 +1,609 @@
+{
+ "generated_at": "2026-12-17 12:06:23 UTC",
+ "audience": {
+  "ready": true,
+  "events": 200,
+  "viewers": 23,
+  "watch_seconds": 97082,
+  "errors": 54,
+  "ads": 50,
+  "latest_event": "2026-12-17T11:49:53.144256Z",
+  "pending": 0,
+  "rejected": 0,
+  "programmes": [
+   {
+    "programme": "show-2",
+    "events": 35,
+    "viewers": 11,
+    "watch_seconds": 11117
+   },
+   {
+    "programme": "show-3",
+    "events": 40,
+    "viewers": 8,
+    "watch_seconds": 29863
+   },
+   {
+    "programme": "show-4",
+    "events": 43,
+    "viewers": 7,
+    "watch_seconds": 24762
+   },
+   {
+    "programme": "show-5",
+    "events": 42,
+    "viewers": 7,
+    "watch_seconds": 21943
+   },
+   {
+    "programme": "show-1",
+    "events": 40,
+    "viewers": 6,
+    "watch_seconds": 9397
+   }
+  ],
+  "devices": [
+   {
+    "category": "web",
+    "events": 59
+   },
+   {
+    "category": "tablet",
+    "events": 53
+   },
+   {
+    "category": "smart_tv",
+    "events": 45
+   },
+   {
+    "category": "mobile",
+    "events": 43
+   }
+  ],
+  "regions": [
+   {
+    "category": "Manchester",
+    "events": 70
+   },
+   {
+    "category": "London",
+    "events": 68
+   },
+   {
+    "category": "Cardiff",
+    "events": 62
+   }
+  ],
+  "timeline": [
+   {
+    "minute": "2026-12-17T11:49",
+    "events": 200,
+    "errors": 54
+   }
+  ],
+  "recent": [
+   {
+    "timestamp": "2026-12-17T11:49:53.144256Z",
+    "programme_id": "show-4",
+    "event_type": "ad_impression",
+    "device_type": "smart_tv",
+    "region": "Cardiff",
+    "watch_seconds": 0
+   },
+   {
+    "timestamp": "2026-12-17T11:49:53.132589Z",
+    "programme_id": "show-1",
+    "event_type": "ad_impression",
+    "device_type": "mobile",
+    "region": "Cardiff",
+    "watch_seconds": 0
+   },
+   {
+    "timestamp": "2026-12-17T11:49:53.120697Z",
+    "programme_id": "show-4",
+    "event_type": "playback_ended",
+    "device_type": "mobile",
+    "region": "Manchester",
+    "watch_seconds": 2553
+   },
+   {
+    "timestamp": "2026-12-17T11:49:53.109573Z",
+    "programme_id": "show-2",
+    "event_type": "ad_impression",
+    "device_type": "tablet",
+    "region": "Cardiff",
+    "watch_seconds": 0
+   },
+   {
+    "timestamp": "2026-12-17T11:49:53.095344Z",
+    "programme_id": "show-4",
+    "event_type": "playback_error",
+    "device_type": "smart_tv",
+    "region": "Cardiff",
+    "watch_seconds": 0
+   },
+   {
+    "timestamp": "2026-12-17T11:49:53.082852Z",
+    "programme_id": "show-1",
+    "event_type": "playback_ended",
+    "device_type": "web",
+    "region": "Cardiff",
+    "watch_seconds": 2418
+   },
+   {
+    "timestamp": "2026-12-17T11:49:53.070283Z",
+    "programme_id": "show-4",
+    "event_type": "playback_error",
+    "device_type": "tablet",
+    "region": "Manchester",
+    "watch_seconds": 0
+   },
+   {
+    "timestamp": "2026-12-17T11:49:53.058549Z",
+    "programme_id": "show-4",
+    "event_type": "playback_ended",
+    "device_type": "web",
+    "region": "Manchester",
+    "watch_seconds": 179
+   },
+   {
+    "timestamp": "2026-12-17T11:49:53.046958Z",
+    "programme_id": "show-3",
+    "event_type": "ad_impression",
+    "device_type": "web",
+    "region": "Cardiff",
+    "watch_seconds": 0
+   },
+   {
+    "timestamp": "2026-12-17T11:49:53.035360Z",
+    "programme_id": "show-4",
+    "event_type": "ad_impression",
+    "device_type": "mobile",
+    "region": "Manchester",
+    "watch_seconds": 0
+   },
+   {
+    "timestamp": "2026-12-17T11:49:53.020721Z",
+    "programme_id": "show-3",
+    "event_type": "playback_error",
+    "device_type": "tablet",
+    "region": "London",
+    "watch_seconds": 0
+   },
+   {
+    "timestamp": "2026-12-17T11:49:53.007501Z",
+    "programme_id": "show-5",
+    "event_type": "ad_impression",
+    "device_type": "mobile",
+    "region": "London",
+    "watch_seconds": 0
+   },
+   {
+    "timestamp": "2026-12-17T11:49:52.994295Z",
+    "programme_id": "show-2",
+    "event_type": "playback_ended",
+    "device_type": "web",
+    "region": "London",
+    "watch_seconds": 1132
+   },
+   {
+    "timestamp": "2026-12-17T11:49:52.982799Z",
+    "programme_id": "show-2",
+    "event_type": "ad_impression",
+    "device_type": "tablet",
+    "region": "Cardiff",
+    "watch_seconds": 0
+   },
+   {
+    "timestamp": "2026-12-17T11:49:52.970527Z",
+    "programme_id": "show-3",
+    "event_type": "playback_ended",
+    "device_type": "mobile",
+    "region": "Manchester",
+    "watch_seconds": 3420
+   },
+   {
+    "timestamp": "2026-12-17T11:49:52.958144Z",
+    "programme_id": "show-1",
+    "event_type": "playback_started",
+    "device_type": "tablet",
+    "region": "London",
+    "watch_seconds": 0
+   },
+   {
+    "timestamp": "2026-12-17T11:49:52.945847Z",
+    "programme_id": "show-5",
+    "event_type": "playback_ended",
+    "device_type": "smart_tv",
+    "region": "Cardiff",
+    "watch_seconds": 1672
+   },
+   {
+    "timestamp": "2026-12-17T11:49:52.930970Z",
+    "programme_id": "show-1",
+    "event_type": "ad_impression",
+    "device_type": "web",
+    "region": "Cardiff",
+    "watch_seconds": 0
+   },
+   {
+    "timestamp": "2026-12-17T11:49:52.918014Z",
+    "programme_id": "show-2",
+    "event_type": "playback_error",
+    "device_type": "mobile",
+    "region": "Manchester",
+    "watch_seconds": 0
+   },
+   {
+    "timestamp": "2026-12-17T11:49:52.906535Z",
+    "programme_id": "show-4",
+    "event_type": "ad_impression",
+    "device_type": "smart_tv",
+    "region": "London",
+    "watch_seconds": 0
+   },
+   {
+    "timestamp": "2026-12-17T11:49:52.895375Z",
+    "programme_id": "show-5",
+    "event_type": "playback_started",
+    "device_type": "mobile",
+    "region": "Cardiff",
+    "watch_seconds": 0
+   },
+   {
+    "timestamp": "2026-12-17T11:49:52.883780Z",
+    "programme_id": "show-1",
+    "event_type": "ad_impression",
+    "device_type": "tablet",
+    "region": "Manchester",
+    "watch_seconds": 0
+   },
+   {
+    "timestamp": "2026-12-17T11:49:52.871455Z",
+    "programme_id": "show-3",
+    "event_type": "playback_started",
+    "device_type": "mobile",
+    "region": "London",
+    "watch_seconds": 0
+   },
+   {
+    "timestamp": "2026-12-17T11:49:52.859564Z",
+    "programme_id": "show-5",
+    "event_type": "ad_impression",
+    "device_type": "smart_tv",
+    "region": "Manchester",
+    "watch_seconds": 0
+   },
+   {
+    "timestamp": "2026-12-17T11:49:52.847895Z",
+    "programme_id": "show-4",
+    "event_type": "ad_impression",
+    "device_type": "mobile",
+    "region": "Cardiff",
+    "watch_seconds": 0
+   }
+  ]
+ },
+ "tv": {
+  "ready": true,
+  "rows": [
+   {
+    "airdate": "2026-12-17",
+    "airtime": "06:00",
+    "channel": "BBC iPlayer",
+    "programme": "EastEnders",
+    "episode": "17/12/2026",
+    "season": 2026,
+    "number": 201,
+    "runtime": 29,
+    "genres": "Drama",
+    "rating": 6.8
+   },
+   {
+    "airdate": "2026-12-17",
+    "airtime": "12:45",
+    "channel": "5",
+    "programme": "5 News at Lunchtime",
+    "episode": "Episode 249",
+    "season": 2026,
+    "number": 249,
+    "runtime": 5,
+    "genres": "",
+    "rating": null
+   },
+   {
+    "airdate": "2026-12-17",
+    "airtime": "14:10",
+    "channel": "Channel 4",
+    "programme": "Countdown",
+    "episode": "Episode 124",
+    "season": 94,
+    "number": 124,
+    "runtime": 50,
+    "genres": "",
+    "rating": 6.6
+   },
+   {
+    "airdate": "2026-12-17",
+    "airtime": "16:00",
+    "channel": "Channel 4",
+    "programme": "Ch\u00e2teau DIY at Christmas",
+    "episode": "Episode 4",
+    "season": 6,
+    "number": 4,
+    "runtime": 60,
+    "genres": "",
+    "rating": null
+   },
+   {
+    "airdate": "2026-12-17",
+    "airtime": "17:00",
+    "channel": "5",
+    "programme": "5 News at 5",
+    "episode": "Episode 249",
+    "season": 2026,
+    "number": 249,
+    "runtime": 60,
+    "genres": "",
+    "rating": null
+   },
+   {
+    "airdate": "2026-12-17",
+    "airtime": "17:00",
+    "channel": "Channel 4",
+    "programme": "Kirstie's Handmade Christmas",
+    "episode": "Episode 4",
+    "season": 14,
+    "number": 4,
+    "runtime": 60,
+    "genres": "",
+    "rating": null
+   },
+   {
+    "airdate": "2026-12-17",
+    "airtime": "18:30",
+    "channel": "BBC Two",
+    "programme": "Strictly Come Dancing - It Takes Two",
+    "episode": "Episode 59",
+    "season": 24,
+    "number": 59,
+    "runtime": 30,
+    "genres": "",
+    "rating": null
+   },
+   {
+    "airdate": "2026-12-17",
+    "airtime": "18:55",
+    "channel": "5",
+    "programme": "5 News at 18.55",
+    "episode": "Episode 249",
+    "season": 2026,
+    "number": 249,
+    "runtime": 5,
+    "genres": "",
+    "rating": null
+   },
+   {
+    "airdate": "2026-12-17",
+    "airtime": "19:30",
+    "channel": "ITV4",
+    "programme": "EFL Carabao Cup Highlights",
+    "episode": "Carabao Cup Live: Fleetwood Town v Everton",
+    "season": 2027,
+    "number": 8,
+    "runtime": 175,
+    "genres": "",
+    "rating": null
+   },
+   {
+    "airdate": "2026-12-17",
+    "airtime": "19:55",
+    "channel": "5",
+    "programme": "5 News at 19:55",
+    "episode": "Episode 249",
+    "season": 2026,
+    "number": 249,
+    "runtime": 5,
+    "genres": "",
+    "rating": null
+   },
+   {
+    "airdate": "2026-12-17",
+    "airtime": "20:00",
+    "channel": "5",
+    "programme": "The Good Ship Murder",
+    "episode": "Christmas Special - Capri",
+    "season": 4,
+    "number": null,
+    "runtime": 60,
+    "genres": "Drama,Crime,Mystery",
+    "rating": 5.8
+   },
+   {
+    "airdate": "2026-12-17",
+    "airtime": "20:00",
+    "channel": "Channel 4",
+    "programme": "Aldi's Next Big Thing",
+    "episode": "The Next Big Seller at Christmas",
+    "season": 3,
+    "number": null,
+    "runtime": 60,
+    "genres": "Food",
+    "rating": null
+   },
+   {
+    "airdate": "2026-12-17",
+    "airtime": "20:00",
+    "channel": "E4",
+    "programme": "Cruising Paradise: Above & Below Deck",
+    "episode": "Episode 4",
+    "season": 2,
+    "number": 4,
+    "runtime": 60,
+    "genres": "Travel",
+    "rating": null
+   },
+   {
+    "airdate": "2026-12-17",
+    "airtime": "20:00",
+    "channel": "Sky Arts",
+    "programme": "Classic Movies: Iconic Scenes",
+    "episode": "Cliffhanger",
+    "season": 1,
+    "number": 5,
+    "runtime": 60,
+    "genres": "",
+    "rating": null
+   },
+   {
+    "airdate": "2026-12-17",
+    "airtime": "20:40",
+    "channel": "BBC Four",
+    "programme": "Talking Pictures",
+    "episode": "Steven Spielberg",
+    "season": 3,
+    "number": 11,
+    "runtime": 45,
+    "genres": "",
+    "rating": null
+   },
+   {
+    "airdate": "2026-12-17",
+    "airtime": "21:00",
+    "channel": "5",
+    "programme": "Christmas on the Farm",
+    "episode": "2026",
+    "season": 2026,
+    "number": 1,
+    "runtime": 60,
+    "genres": "",
+    "rating": null
+   },
+   {
+    "airdate": "2026-12-17",
+    "airtime": "21:00",
+    "channel": "BBC One",
+    "programme": "Shetland",
+    "episode": "Episode 6",
+    "season": 11,
+    "number": 6,
+    "runtime": 60,
+    "genres": "Drama,Crime,Mystery",
+    "rating": 7.9
+   },
+   {
+    "airdate": "2026-12-17",
+    "airtime": "21:00",
+    "channel": "Channel 4",
+    "programme": "Epstein: Secrets, Power And Lies",
+    "episode": "Episode 1",
+    "season": 1,
+    "number": 1,
+    "runtime": 50,
+    "genres": "",
+    "rating": null
+   },
+   {
+    "airdate": "2026-12-17",
+    "airtime": "21:00",
+    "channel": "Sky Crime",
+    "programme": "Forensics: Catching the Killer",
+    "episode": "A Fatal Encounter",
+    "season": 6,
+    "number": 9,
+    "runtime": 60,
+    "genres": "Crime",
+    "rating": null
+   },
+   {
+    "airdate": "2026-12-17",
+    "airtime": "21:50",
+    "channel": "Channel 4",
+    "programme": "Epstein: Secrets, Power And Lies",
+    "episode": "Episode 2",
+    "season": 1,
+    "number": 2,
+    "runtime": 50,
+    "genres": "",
+    "rating": null
+   },
+   {
+    "airdate": "2026-12-17",
+    "airtime": "22:00",
+    "channel": "Sky Crime",
+    "programme": "Forensics: Catching the Killer",
+    "episode": "The Disappearance Of Julie Reilly",
+    "season": 6,
+    "number": 10,
+    "runtime": 60,
+    "genres": "Crime",
+    "rating": null
+   }
+  ],
+  "channels": [
+   {
+    "channel": "5",
+    "broadcasts": 6
+   },
+   {
+    "channel": "Channel 4",
+    "broadcasts": 6
+   },
+   {
+    "channel": "Sky Crime",
+    "broadcasts": 2
+   },
+   {
+    "channel": "BBC Four",
+    "broadcasts": 1
+   },
+   {
+    "channel": "BBC One",
+    "broadcasts": 1
+   },
+   {
+    "channel": "BBC Two",
+    "broadcasts": 1
+   },
+   {
+    "channel": "BBC iPlayer",
+    "broadcasts": 1
+   },
+   {
+    "channel": "E4",
+    "broadcasts": 1
+   },
+   {
+    "channel": "ITV4",
+    "broadcasts": 1
+   },
+   {
+    "channel": "Sky Arts",
+    "broadcasts": 1
+   }
+  ],
+  "genres": [
+   {
+    "genre": "Crime",
+    "broadcasts": 4
+   },
+   {
+    "genre": "Drama",
+    "broadcasts": 3
+   },
+   {
+    "genre": "Mystery",
+    "broadcasts": 2
+   },
+   {
+    "genre": "Food",
+    "broadcasts": 1
+   },
+   {
+    "genre": "Travel",
+    "broadcasts": 1
+   }
+  ],
+  "fetched_at": "2026-12-17T11:44:42Z"
+ }
+}

@@ -4,8 +4,10 @@ import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request, status
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from .contracts import ViewingEvent
+from .dashboard_page import render
 from .store import Publisher, PubSubPublisher, SQLitePublisher
 
 logger = logging.getLogger(__name__)
@@ -27,14 +29,21 @@ def create_app(publisher: Publisher | None = None) -> FastAPI:
 
     app = FastAPI(title="Media Streaming Event API", version="0.1.0", lifespan=lifespan)
 
-    @app.get("/")
-    def home() -> dict:
-        return {
+    @app.get("/", include_in_schema=False)
+    def home(request: Request) -> Response:
+        # Browsers get the dashboard; API clients keep the JSON status document.
+        if "text/html" in request.headers.get("accept", ""):
+            return HTMLResponse(render())
+        return JSONResponse({
             "application": "Media Streaming Data Platform",
             "status": "operational",
             "version": "0.1.0",
             "documentation": "/docs",
-        }
+        })
+
+    @app.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)
+    def dashboard() -> str:
+        return render()
 
     @app.get("/healthz")
     def health() -> dict:

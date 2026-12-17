@@ -36,3 +36,24 @@ def test_tv_schedule_absent_table(tmp_path):
     path = str(tmp_path / "e.db")
     connect(path).close()
     assert tv_schedule(path)["ready"] is False
+
+
+def test_dashboard_page_and_root_negotiation(tmp_path, monkeypatch):
+    import json
+
+    from fastapi.testclient import TestClient
+
+    from services.ingestion import dashboard_page
+    from services.ingestion.main import create_app
+    snap = tmp_path / "s.json"
+    snap.write_text(json.dumps({"generated_at": "now", "audience": {
+        "events": 1, "viewers": 1, "watch_seconds": 3600, "errors": 0, "ads": 0,
+        "programmes": [{"programme": "<b>x</b>", "viewers": 1}], "devices": [], "regions": []},
+        "tv": {"rows": [], "channels": [], "genres": []}}))
+    monkeypatch.setattr(dashboard_page, "SNAPSHOT", snap)
+    monkeypatch.setattr(dashboard_page, "render", lambda path=snap, _r=dashboard_page.render: _r(path))
+    html = dashboard_page.render(snap)
+    assert "&lt;b&gt;x&lt;/b&gt;" in html and "<b>x</b>" not in html
+    client = TestClient(create_app(object()))
+    assert client.get("/").json()["status"] == "operational"
+    assert "text/html" in client.get("/", headers={"accept": "text/html"}).headers["content-type"]
