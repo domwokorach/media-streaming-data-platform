@@ -25,6 +25,16 @@ CSV = ("date,period_type,channel,programme,region,age_group,measure,value,unit\n
        "2026-07-01,day,,,,,reach,notanumber,viewers\n")
 
 
+def _img_sources(csp: str) -> list[str]:
+    """The exact source list of the CSP img-src directive (compared as whole tokens, never as a substring)."""
+    for directive in csp.split(";"):
+        name, _, sources_ = directive.strip().partition(" ")
+        if name == "img-src":
+            return sources_.split()
+    return []
+
+
+
 @pytest.fixture
 def ctx(tmp_path):
     svc, transport = make_service(tmp_path, demo_mode_enabled=True)
@@ -313,7 +323,7 @@ def test_brandfetch_logos_are_opt_in_broadcaster_level_and_csp_scoped(tmp_path):
     svc.refresh()
     off = TestClient(create_app(object(), svc))
     assert all(c["logo"] is None for c in off.get("/api/v1/analytics/channels").json()["data"]["items"])
-    assert "brandfetch" not in off.get("/api/v1/health").headers["content-security-policy"]
+    assert "https://cdn.brandfetch.io" not in _img_sources(off.get("/api/v1/health").headers["content-security-policy"])
     svc.settings = dataclasses.replace(svc.settings, brandfetch_enabled=True, brandfetch_client_id="CID123")
     a = Analytics(svc)
     assert a.logo_for("BBC One")["url"] == "https://cdn.brandfetch.io/bbc.co.uk?c=CID123"
@@ -321,4 +331,4 @@ def test_brandfetch_logos_are_opt_in_broadcaster_level_and_csp_scoped(tmp_path):
     assert a.logo_for("Netflix") is None and a.logo_for("Dave") is None  # no guessing
     assert a.logo_for("BBC One")["scope"] == "broadcaster"
     c = TestClient(create_app(object(), svc))
-    assert "cdn.brandfetch.io" in c.get("/api/v1/health").headers["content-security-policy"]
+    assert "https://cdn.brandfetch.io" in _img_sources(c.get("/api/v1/health").headers["content-security-policy"])
