@@ -199,3 +199,35 @@ def test_sandbox_project_rankings_still_load_and_schedule_streaming_backs_off_on
         s.load("dim_channel", [{"channel_id": "itv", "name": "ITV", "kind": "tv", "country": "GB"}])
     assert fake.streamed == 1 and s.streaming_ok is False             # tried once, then stopped for this process
     assert caplog.text.count("bigquery_streaming_unavailable") == 1
+
+
+def test_concurrent_requests_on_a_cold_instance_all_get_the_rankings(tmp_path):
+    import threading
+    import time
+
+    gate = threading.Event()
+
+    class SlowBQ(FakeBQ):
+        def query(self, sql, job_config=None):
+            gate.wait(5)                                   # the first sync is still running while the others arrive
+            return super().query(sql, job_config)
+
+    fake = SlowBQ()
+    fake.rows = list(ROWS)
+    svc = build(tmp_path, fake)
+    seen = []
+
+    def visit():
+        svc.ensure_rankings()
+        seen.append(len(svc.ext.rankings("Netflix Top 10")))
+
+    threads = [threading.Thread(target=visit) for _ in range(6)]
+    threads[0].start()
+    time.sleep(0.2)                                        # request 1 holds the sync
+    for t in threads[1:]:
+        t.start()
+    time.sleep(0.2)
+    gate.set()
+    for t in threads:
+        t.join(10)
+    assert seen == [2] * 6 and len(fake.queries) == 1      # nobody saw an empty panel, and BigQuery was asked once

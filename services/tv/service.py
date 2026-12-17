@@ -132,10 +132,18 @@ class TVService:
         if not self.settings.netflix_enabled or sink is None or not hasattr(sink, "read_rankings"):
             return
         have = bool(self.ext.rankings(source=platform.RANKINGS_SOURCE, weeks=1))
+        if self._rankings_lock.locked():
+            # A sync is in flight. A request with nothing to show waits for it (a cold instance would otherwise answer
+            # concurrent visitors with an empty panel); one that already has data just carries on.
+            if not have and self._rankings_lock.acquire(timeout=20):
+                self._rankings_lock.release()
+            return
         wait = 1800 if have else 60
         if self._last_rankings_sync is not None and time.monotonic() - self._last_rankings_sync < wait:
             return
-        if not self._rankings_lock.acquire(blocking=False):      # another request is already syncing
+        if not self._rankings_lock.acquire(blocking=False):      # lost a race with another request that is now syncing
+            if not have and self._rankings_lock.acquire(timeout=20):
+                self._rankings_lock.release()
             return
         try:
             self._last_rankings_sync = time.monotonic()
