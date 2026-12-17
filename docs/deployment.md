@@ -21,7 +21,7 @@ The container image serves the TV dashboard on its `PORT` (8080).
 
 ## Vercel (public, read-only dashboard)
 
-* Entry point: `services.ingestion.main:app` (`[tool.vercel]` in `pyproject.toml`). `vercel.json` adds an hourly cron.
+* Entry point: `services.ingestion.main:app` (`[tool.vercel]` in `pyproject.toml`). `vercel.json` adds a once-daily cron safety net (a Hobby plan rejects any cron that runs more than once a day and fails the whole deployment; on Pro change it to `0 * * * *`).
 * Set environment variables in the Vercel project (Production): `ADMIN_API_KEY`, `OPERATOR_API_KEY`, `CRON_SECRET`
   (Vercel sends it automatically as a Bearer token to cron paths), plus any values from `.env.example`.
 * Serverless limits: functions have no persistent process and only `/tmp` is writable. Each instance keeps its own

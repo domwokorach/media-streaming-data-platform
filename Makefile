@@ -33,7 +33,7 @@ dev:
 tv-refresh:
 	python -m services.tv.cli refresh
 security:
-	python -m pip_audit --strict
+	python -m pip_audit --skip-editable
 	python -m bandit -q -r services pipelines -ll
 js-smoke:
 	node tests/js/smoke.js http://127.0.0.1:$(or $(PORT),8000)

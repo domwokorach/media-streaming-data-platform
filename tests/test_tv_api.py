@@ -1,3 +1,5 @@
+from urllib.parse import urlparse
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -47,7 +49,7 @@ def test_programme_detail_live_and_stale_fallback(ctx):
     c, svc, transport = ctx
     body = c.get("/api/v1/tv/programmes/1").json()
     assert body["detail_source"] == "live" and body["cast"][0]["person"] == "A Actor"
-    assert body["images"][0]["url"].startswith("https://static.tvmaze.com")
+    assert urlparse(body["images"][0]["url"]).hostname == "static.tvmaze.com"
     transport.routes["/shows/1"] = [(503, {})]
     svc.cache.clear()
     degraded = c.get("/api/v1/tv/programmes/1").json()

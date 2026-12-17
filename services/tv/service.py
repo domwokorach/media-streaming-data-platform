@@ -65,7 +65,7 @@ class TVService:
         self.ext = self.analytics.ext
         self.source_clients: dict = {}
         self._lock = threading.Lock()
-        self._last_lazy_attempt = 0.0
+        self._last_lazy_attempt: float | None = None
         self.started_at = utcnow()
 
     # -- ingestion ----------------------------------------------------------------------
@@ -89,7 +89,7 @@ class TVService:
         if last and (utcnow() - datetime.fromisoformat(last["finished_at"].replace("Z", "+00:00"))
                      ).total_seconds() < s.refresh_interval:
             return
-        if time.monotonic() - self._last_lazy_attempt < LAZY_RETRY_SECONDS:
+        if self._last_lazy_attempt is not None and time.monotonic() - self._last_lazy_attempt < LAZY_RETRY_SECONDS:
             return  # upstream recently failed; keep serving cached data
         self._last_lazy_attempt = time.monotonic()
         self.refresh("lazy", "lazy")

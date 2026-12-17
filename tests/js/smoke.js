@@ -8,9 +8,10 @@ const web = path.join(__dirname, '..', '..', 'dashboard', 'web');
 const SECTIONS = ['overview', 'channels', 'weekly', 'monthly', 'yearly', 'population', 'uk-tv', 'streaming', 'schedule', 'catalogue', 'audience', 'ingestion', 'monitoring', 'quality', 'health'];
 const DEMO = process.argv[3] === 'demo';
 (async () => {
-  const html = fs.readFileSync(path.join(web, 'index.html'), 'utf8').replace(/<script src[^>]*><\/script>/g, '').replace(/<link[^>]*>/g, '');
+  const html = fs.readFileSync(path.join(web, 'index.html'), 'utf8');
   const dom = new JSDOM(html, { url: base + '/', runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window; const errors = [];
+  w.document.querySelectorAll('script, link').forEach((el) => el.remove()); // scripts are evaluated manually below
   w.fetch = (u, o) => fetch(base + u, o); w.matchMedia = () => ({ matches: false }); w.scrollTo = () => {};
   w.addEventListener('error', (e) => errors.push(e.message));
   if (DEMO) w.localStorage.setItem('filters', JSON.stringify({ preset: 'last_30_days', demo: true, compare: true, granularity: 'day' }));
