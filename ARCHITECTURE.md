@@ -371,6 +371,89 @@ flowchart LR
 | Deployment approval | Manual review of `terraform plan` output | Manual process |
 | Cloud deployment | Manual `terraform apply` | Not automated (deliberate) |
 
+## UK TV and streaming architecture
+
+```mermaid
+flowchart TB
+  subgraph Sources
+    TVM[TVmaze REST API]
+    AUD[Planned audience providers<br/>BARB · YouTube · Netflix Top 10<br/>disabled, unimplemented]
+  end
+  subgraph App[FastAPI app - services/ingestion/main.py]
+    MW[Middleware: rate limit · security headers · request id · CORS]
+    R[Router /api/v1 - services/tv/api.py]
+    SVC[TVService: read-through refresh · TTL cache · stale fallback]
+    PIPE[Pipeline: Pydantic validate · transform · dedupe · incremental]
+    CL[TVmazeClient: throttle · exponential backoff · Retry-After]
+  end
+  TVM --> CL --> PIPE --> ST[(SQLite store)]
+  PIPE -.optional.-> BQ[(BigQuery tv dataset)]
+  R --> SVC --> ST
+  SVC --> CL
+  MW --> R
+  UI[Dashboard SPA /assets] --> R
+  SCH[Cron / Actions / Cloud Scheduler] -->|key or cron secret| R
+  AUD -.-> SVC
+```
+
+Key decisions:
+
+* **Serverless-safe ingestion.** No background threads. Refresh runs (a) when triggered by an external scheduler through an
+  authenticated endpoint or the CLI (`python -m services.tv.cli refresh`, used by the Cloud Run Job) and (b) lazily on read when
+  data is older than the refresh interval, with a retry cooldown so a failing upstream is not hammered.
+* **Resilience.** Retries on network errors, HTTP 429 (honouring `Retry-After`) and 5xx with capped exponential backoff and jitter; an
+  outgoing token-bucket style throttle keeps requests within TVmaze limits; on total failure the last stored data keeps being served and
+  the run is recorded as `failed` with `served_from_cache`.
+* **Idempotency and de-duplication.** `programme_id` / `episode_id` are primary keys and every write is an upsert; duplicates inside a
+  fetch are counted and skipped; BigQuery views keep the newest row per id.
+* **Time.** Ingestion and broadcast instants are stored in UTC; `broadcast_date` / `broadcast_time` are pre-converted to `APP_TIMEZONE`
+  (Europe/London, DST-aware) so range filters match what viewers see.
+* **Honest data model.** Missing fields stay `NULL`. Ratings (community score) and audience viewing figures are different datasets; the
+  audience provider registry labels source, measurement type, refresh frequency, classification and licence for each.
+* **Frontend.** A dependency-free SPA (`dashboard/web`) renders only through DOM text nodes, so upstream text cannot inject markup; the CSP
+  forbids inline scripts and restricts images to `static.tvmaze.com`.
+
+### Analytics layer
+
+```mermaid
+flowchart LR
+  subgraph Sources
+    TVM[TVmaze schedule]:::live
+    ONS[ONS population + boundaries]:::official
+    NFX[Netflix Top 10 TSV]:::rank
+    YT[YouTube Data API]:::rank
+    BARB[BARB CSV import / licensed adapter]:::off
+    DEMO[Demo generator]:::demo
+  end
+  TVM --> ST[(tv_episodes / tv_programmes)]
+  ONS --> POP[(population)]
+  NFX --> RK[(streaming_rankings)]
+  YT --> OBS[(audience_observations)]
+  BARB --> OBS
+  ST --> AN[Analytics: periods · aggregation rules · provenance]
+  POP --> AN
+  RK --> AN
+  OBS --> AN
+  DEMO -.explicit, labelled.-> AN
+  AN --> API[/api/v1/analytics/*/]
+  API --> UI[Dashboard components]
+  classDef live fill:#1d5fd6,color:#fff
+  classDef official fill:#188038,color:#fff
+  classDef rank fill:#7b42bc,color:#fff
+  classDef off fill:#555,color:#fff
+  classDef demo fill:#7a3e00,color:#fff
+```
+
+* **Provenance is part of the data.** Every response lists its datasets with source, measurement type, refresh frequency and one of seven
+  classifications (official audience measurement, official population statistics, live API metadata, historical viewing data, streaming
+  popularity rankings, synthetic demonstration data, unavailable data).
+* **Aggregation rules** (`services/tv/analytics.py`): viewing hours are summed; average audiences averaged; reach/unique viewers are
+  non-additive and only emitted for the exact period measured; channel audiences overlap so they are never summed into a "total viewers".
+* **Calendar.** Ranges are inclusive Europe/London dates, weeks start on Monday, the previous period is calendar-aligned for whole months
+  and years (otherwise the same length immediately before). Percentage change is N/A when either side is missing or the base is 0.
+* **Warehouse.** Dimensional model in `infrastructure/warehouse.tf` with partitioned and clustered facts and exact de-duplication views.
+* **UI.** `dashboard/web/components.js` is a dependency-free component library (23 components, SVG charts with keyboard-focusable points).
+
 ## Security architecture
 
 This is a summary; [SECURITY.md](SECURITY.md) has the full policy and threat model.

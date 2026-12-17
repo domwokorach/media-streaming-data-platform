@@ -2,18 +2,30 @@
 import logging
 import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, status
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+
+from services.tv import api as tv_api
+from services.tv.service import TVService
 
 from .contracts import ViewingEvent
 from .dashboard_page import render
 from .store import Publisher, PubSubPublisher, SQLitePublisher
 
 logger = logging.getLogger(__name__)
+WEB = Path(__file__).resolve().parents[2] / "dashboard" / "web"
+DESCRIPTION = """Event ingestion plus a read-only UK TV and streaming API built on TVmaze.
+
+* `/api/v1/tv/*` and `/api/v1/analytics/*` are public and read-only (unless `DASHBOARD_PUBLIC=false`).
+* `POST /api/v1/ingestion/refresh` and `/api/v1/admin/*` require an API key (`X-API-Key` or Bearer).
+* TVmaze provides schedules and metadata only. Programme ratings are **not** audience viewing figures.
+"""
 
 
-def create_app(publisher: Publisher | None = None) -> FastAPI:
+def create_app(publisher: Publisher | None = None, tv_service: TVService | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         backend = os.getenv("EVENT_BACKEND", "sqlite")
@@ -27,22 +39,35 @@ def create_app(publisher: Publisher | None = None) -> FastAPI:
             raise ValueError(f"unsupported EVENT_BACKEND: {backend}")
         yield
 
-    app = FastAPI(title="Media Streaming Event API", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="Media Streaming Data Platform API", version="0.2.0", description=DESCRIPTION,
+                  lifespan=lifespan)
+    tv_api.install(app, tv_service)
+    if WEB.is_dir():
+        app.mount("/assets", StaticFiles(directory=WEB), name="assets")
 
     @app.get("/", include_in_schema=False)
     def home(request: Request) -> Response:
         # Browsers get the dashboard; API clients keep the JSON status document.
+        if "text/html" in request.headers.get("accept", "") and (WEB / "index.html").is_file():
+            return FileResponse(WEB / "index.html", media_type="text/html")
         if "text/html" in request.headers.get("accept", ""):
             return HTMLResponse(render())
         return JSONResponse({
             "application": "Media Streaming Data Platform",
             "status": "operational",
-            "version": "0.1.0",
+            "version": "0.2.0",
             "documentation": "/docs",
         })
 
     @app.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)
-    def dashboard() -> str:
+    def dashboard() -> Response:
+        if (WEB / "index.html").is_file():
+            return FileResponse(WEB / "index.html", media_type="text/html")
+        return HTMLResponse(render())
+
+    @app.get("/snapshot", response_class=HTMLResponse, include_in_schema=False)
+    def snapshot_page() -> str:
+        """Previous static snapshot page (synthetic events + bundled schedule), kept for compatibility."""
         return render()
 
     @app.get("/healthz")
