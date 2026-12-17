@@ -19,3 +19,4 @@ data-products/logs/
 data-products/dbt_packages/
 
 .venv-*/
+!.env.example
