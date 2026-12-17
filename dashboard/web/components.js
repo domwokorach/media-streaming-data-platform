@@ -265,10 +265,18 @@ function DataTable(cols, rows, empty = 'No rows', opts = {}) {
   };
   draw(); return wrap;
 }
+function logo(c, initials) {
+  const fallback = h('span', { class: 'logo', 'aria-hidden': 'true', title: 'No logo supplied by the source' }, initials);
+  if (!c.logo || !c.logo.url) return fallback;
+  const img = h('img', { class: 'logo logo-img', src: c.logo.url, alt: `${c.logo.domain} logo`, width: '40', height: '40', loading: 'lazy',
+    title: `Broadcaster logo (${c.logo.domain}) via ${c.logo.source}; not necessarily this channel's own logo` });
+  img.addEventListener('error', () => img.replaceWith(fallback));
+  return img;
+}
 function ChannelCard(c, onOpen, selected) {
   const initials = c.name.split(/\s+/).map((w) => w[0]).join('').slice(0, 3).toUpperCase();
   return h('div', { class: 'card channel' + (selected ? ' sel' : ''), role: 'group', 'aria-label': c.name },
-    h('div', { class: 'ch-head' }, h('span', { class: 'logo', 'aria-hidden': 'true', title: 'No logo supplied by the source' }, initials), h('div', {}, h('b', {}, c.name), h('small', {}, `#${c.rank} · ${c.kind === 'tv' ? 'TV channel' : 'Streaming platform'}`))),
+    h('div', { class: 'ch-head' }, logo(c, initials), h('div', {}, h('b', {}, c.name), h('small', {}, `#${c.rank} · ${c.kind === 'tv' ? 'TV channel' : 'Streaming platform'}`))),
     h('dl', { class: 'kv' }, h('dt', {}, 'Programmes'), h('dd', {}, fmt(c.programmes)), h('dt', {}, 'Scheduled broadcasts'), h('dd', {}, fmt(c.broadcasts)),
       h('dt', {}, 'Scheduled hours'), h('dd', {}, fmt(c.scheduled_hours, 1)), h('dt', {}, 'Peak hours'), h('dd', {}, c.peak_hours.length ? c.peak_hours.map((x) => `${String(x).padStart(2, '0')}:00`).join(', ') : 'N/A'),
       h('dt', {}, 'Audience viewers'), h('dd', {}, fmt(c.audience_viewers)), h('dt', {}, 'Audience share'), h('dd', {}, c.audience_share_pct == null ? 'N/A' : c.audience_share_pct + '%'),

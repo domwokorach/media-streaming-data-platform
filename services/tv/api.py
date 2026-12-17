@@ -21,9 +21,10 @@ from .service import TVService, get_service
 
 logger = logging.getLogger("tv.api")
 DATE = r"^\d{4}-\d{2}-\d{2}$"
-CSP = ("default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; "
+CSP_BASE = ("default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; "
        "font-src https://fonts.gstatic.com; img-src 'self' data: https://static.tvmaze.com; "
        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+CSP = CSP_BASE
 PUBLIC_CACHE = "public, max-age=30, s-maxage=60, stale-while-revalidate=300"
 
 
@@ -451,9 +452,18 @@ def install(app: FastAPI, service: TVService | None = None) -> None:
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains"
         if not path.startswith(("/docs", "/redoc", "/openapi", "/snapshot", "/dashboard")):
-            response.headers["Content-Security-Policy"] = CSP
+            response.headers["Content-Security-Policy"] = csp_for(request)
         log(logger, logging.INFO, "request", method=request.method, path=path, status=response.status_code,
             request_id=rid)
         return response
 
     app.include_router(router)
+
+
+def csp_for(request: Request) -> str:
+    """CSP, widened to the logo CDN only when logos are configured."""
+    st = getattr(request.app.state, "tv", None)
+    s = getattr(st, "settings", None)
+    if s is not None and s.brandfetch_enabled and s.brandfetch_client_id:
+        return CSP_BASE.replace("https://static.tvmaze.com", "https://static.tvmaze.com https://cdn.brandfetch.io")
+    return CSP_BASE

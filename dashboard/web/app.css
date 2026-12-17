@@ -80,3 +80,5 @@ td.wrap{white-space:normal;min-width:180px}th{color:var(--mute);font-weight:500;
 .sr{position:absolute;left:-9999px}.sub{font-size:13px;margin-top:4px}.months{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0 12px}
 .banner-demo{background:#7a3e00;color:#fff;padding:8px 24px;font-weight:600}
 @media(max-width:860px){.filterbar{padding:8px 14px}.seg button{padding:5px 8px}}
+
+.logo-img{object-fit:contain;background:#fff;border-radius:8px;padding:4px;box-sizing:border-box}

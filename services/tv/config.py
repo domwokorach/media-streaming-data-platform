@@ -51,6 +51,9 @@ class Settings:
     operator_api_key: str = field(default="", repr=False)
     cron_secret: str = field(default="", repr=False)
     youtube_api_key: str = field(default="", repr=False)
+    brandfetch_enabled: bool = False
+    brandfetch_client_id: str = ""  # public by design (it appears in image URLs); not a secret
+    brandfetch_api_url: str = "https://cdn.brandfetch.io"
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -78,6 +81,9 @@ class Settings:
             demo_mode_enabled=_bool("DEMO_MODE_ENABLED", False),
             youtube_video_ids=tuple(v.strip() for v in os.getenv("YOUTUBE_VIDEO_IDS", "").split(",") if v.strip()),
             youtube_api_key=os.getenv("YOUTUBE_API_KEY", ""),
+            brandfetch_enabled=_bool("BRANDFETCH_ENABLED", False),
+            brandfetch_client_id=os.getenv("BRANDFETCH_CLIENT_ID", "").strip(),
+            brandfetch_api_url=os.getenv("BRANDFETCH_API_URL", "https://cdn.brandfetch.io").rstrip("/"),
             admin_api_key=os.getenv("ADMIN_API_KEY", ""),
             operator_api_key=os.getenv("OPERATOR_API_KEY", ""),
             cron_secret=os.getenv("CRON_SECRET", ""),

@@ -366,6 +366,22 @@ class Analytics:
         return res
 
     # -- channels / platforms ----------------------------------------------------------------------
+    # Broadcaster-level domains for Brandfetch logos. A domain logo is the broadcaster's brand, NOT the individual
+    # channel's (BBC One, ITV2 ...), so only exact brand-prefix matches get one and the UI says so.
+    LOGO_DOMAINS = (("bbc", "bbc.co.uk"), ("itv", "itv.com"), ("channel 4", "channel4.com"), ("e4", "channel4.com"),
+                    ("more4", "channel4.com"), ("film4", "channel4.com"), ("channel 5", "channel5.com"), ("sky", "sky.com"))
+
+    def logo_for(self, name: str) -> dict | None:
+        st = self.svc.settings
+        if not (st.brandfetch_enabled and st.brandfetch_client_id):
+            return None
+        low = name.lower().strip()
+        for prefix, domain in self.LOGO_DOMAINS:
+            if low == prefix or low.startswith(prefix + " ") or (prefix in ("bbc", "itv", "sky") and low.startswith(prefix)):
+                return {"url": f"{st.brandfetch_api_url}/{domain}?c={st.brandfetch_client_id}", "domain": domain,
+                        "scope": "broadcaster", "source": "Brandfetch"}
+        return None
+
     def channels(self, q: Q, kind="tv", search=None, sort="broadcasts") -> dict:
         rng, prev = self.frame(q)
         stats = self.ext.channel_stats(rng, kind)
@@ -378,7 +394,7 @@ class Analytics:
             a = aud.get(c["channel"])
             hrs = [o["value"] for o in obs if o["channel"] == c["channel"] and o["measure"] == "viewing_hours"]
             rows.append({"channel_id": slug(c["channel"]), "name": c["channel"], "kind": c["kind"], "country": c["country"],
-                         "logo": None, "programmes": c["programmes"], "broadcasts": c["broadcasts"],
+                         "logo": self.logo_for(c["channel"]), "programmes": c["programmes"], "broadcasts": c["broadcasts"],
                          "previous_broadcasts": pstats.get(c["channel"], {}).get("broadcasts") if q.compare else None,
                          "scheduled_hours": round(c["minutes"] / 60, 1), "avg_runtime_minutes": c["avg_runtime"],
                          "audience_viewers": round(a) if a is not None else None,
@@ -399,7 +415,9 @@ class Analytics:
         page = rows[q.offset:q.offset + q.limit]
         data = {"items": page, "total": total, "limit": q.limit, "offset": q.offset, "audience_available": bool(aud),
                 "audience_classification": cls,
-                "logo_note": "TVmaze supplies no channel logos; none are shown rather than guessed."}
+                "logo_note": ("Logos are broadcaster-level brand assets from Brandfetch (third-party trademarks), shown only for "
+                              "exact broadcaster matches; TVmaze supplies no channel logos." if any(r["logo"] for r in rows)
+                              else "No logos shown: TVmaze supplies none and Brandfetch logos are not enabled.")}
         return self.envelope(q, rng, prev, data, [self.schedule_prov(rng), *prov])
 
     def channel(self, q: Q, channel_id: str) -> dict | None:

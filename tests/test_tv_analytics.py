@@ -1,3 +1,4 @@
+import dataclasses
 import json
 from datetime import date
 
@@ -305,3 +306,19 @@ def test_reach_percent_only_with_matching_nation_and_age_band(ctx):
                                   "measure": "reach", "value": 4_500, "source": "BARB", "classification": "Official audience measurement"}])
     r = c.get(f"/api/v1/analytics/population?{RANGE}").json()["data"]["estimated_reach"]
     assert r["available"] and r["items"][0]["reach_pct"] == 50.0  # 4,500 of 9,000
+
+
+def test_brandfetch_logos_are_opt_in_broadcaster_level_and_csp_scoped(tmp_path):
+    svc, _ = make_service(tmp_path)
+    svc.refresh()
+    off = TestClient(create_app(object(), svc))
+    assert all(c["logo"] is None for c in off.get("/api/v1/analytics/channels").json()["data"]["items"])
+    assert "brandfetch" not in off.get("/api/v1/health").headers["content-security-policy"]
+    svc.settings = dataclasses.replace(svc.settings, brandfetch_enabled=True, brandfetch_client_id="CID123")
+    a = Analytics(svc)
+    assert a.logo_for("BBC One")["url"] == "https://cdn.brandfetch.io/bbc.co.uk?c=CID123"
+    assert a.logo_for("Sky Sports")["domain"] == "sky.com" and a.logo_for("E4")["domain"] == "channel4.com"
+    assert a.logo_for("Netflix") is None and a.logo_for("Dave") is None  # no guessing
+    assert a.logo_for("BBC One")["scope"] == "broadcaster"
+    c = TestClient(create_app(object(), svc))
+    assert "cdn.brandfetch.io" in c.get("/api/v1/health").headers["content-security-policy"]

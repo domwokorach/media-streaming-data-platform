@@ -393,6 +393,10 @@ UK Television, Streaming Platforms, TV Schedule, Programme Catalogue, Audience A
 * Load real BARB figures with `python -m services.tv.cli import-audience file.csv --source BARB --classification "Official audience measurement" --measurement-type "..."`
   (CSV columns: `date, period_type, channel, programme, region, age_group, measure, value, unit`). Check BARB's licence terms first.
 * History accumulates as the hourly job runs; `python -m services.tv.cli backfill --start YYYY-MM-DD --end YYYY-MM-DD` loads past schedule days (max 31 per call).
+* **Broadcaster logos (optional):** set `BRANDFETCH_ENABLED=true` and `BRANDFETCH_CLIENT_ID` (public by design, never use the Brandfetch *API key* in
+  this app). Logos are broadcaster-level (e.g. `bbc.co.uk` for every BBC channel), matched only for BBC, ITV, Channel 4 group, Channel 5 and Sky;
+  everything else keeps initials, and a failed image load falls back to initials. They are third-party trademarks: check each broadcaster's brand
+  guidelines before enabling on a public deployment. The CSP allows `cdn.brandfetch.io` only when this is enabled.
 * Full endpoint list: [docs/uk-tv-api.md](docs/uk-tv-api.md).
 
 ## Application endpoints
