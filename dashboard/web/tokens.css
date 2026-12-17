@@ -31,3 +31,7 @@
 /* Aliases keep the earlier component styles working on the new tokens. */
 :root{--bg:var(--background);--panel:var(--surface);--panel2:var(--surface-2);--line:var(--border);--mute:var(--text-2);
   --accent:var(--primary);--accent2:var(--primary-text);--ok:var(--success-text);--warn:var(--warning-text);--bad:var(--error-text);--shadow:var(--e1)}
+
+/* Layout tokens (aliases of the scale above so components and the earlier styles share one spacing/type system). */
+:root{--spacing-xs:4px;--spacing-sm:8px;--spacing-md:12px;--spacing-lg:16px;--spacing-xl:24px;--radius-lg:12px;
+  --font-caption:12px;--font-body:14px;--font-metric:24px}

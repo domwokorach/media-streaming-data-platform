@@ -23,7 +23,11 @@ const safeUrl = (u) => (typeof u === 'string' && /^https:\/\//.test(u) ? u : nul
 function ago(sec) { if (sec == null) return 'never'; if (sec < 90) return `${sec}s ago`; if (sec < 5400) return `${Math.round(sec / 60)} min ago`; return `${Math.round(sec / 3600)} h ago`; }
 function toast(msg, ok) { U.Toast(msg, ok ? 'ok' : 'err'); }
 async function api(path, opts) {
-  const res = await fetch('/api/v1' + path, { headers: { Accept: 'application/json', ...(opts && opts.headers) }, ...opts });
+  const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 25000);       // a hung request must end in a visible error, never an endless "Connecting"
+  let res;
+  try { res = await fetch('/api/v1' + path, { headers: { Accept: 'application/json', ...(opts && opts.headers) }, signal: ctl.signal, ...opts }); }
+  catch (e) { throw e.name === 'AbortError' ? new Error('The request timed out') : e; }
+  finally { clearTimeout(timer); }
   if (!res.ok) {
     let detail = res.statusText;
     try { const j = await res.json(); detail = Array.isArray(j.detail) ? j.detail.map((d) => d.msg).join('; ') : j.detail || detail; } catch { /* non-JSON error */ }
@@ -127,9 +131,11 @@ views.channels = async (root) => {
   const sel = f.selected;
   const sort = h('select', { 'aria-label': 'Sort channels' }, [['broadcasts', 'Scheduled broadcasts'], ['programmes', 'Programmes'], ['name', 'Name'], ['audience', 'Audience']].map(([v, l]) => h('option', { value: v }, l)));
   sort.value = f.sort; sort.addEventListener('change', () => { f.sort = sort.value; f.offset = 0; redo(); });
-  const bcards = h('div', { class: 'chgrid' }, bc.data.items.map((b) => U.BroadcasterCard(b, (x) => { f.broadcaster = f.broadcaster === x.id ? '' : x.id; f.offset = 0; redo(); }, f.broadcaster === b.id)));
+  const noSchedule = (bc.provenance || []).some((p) => p.id === 'tvmaze-schedule' && p.available === false);      // period has no stored schedule: show N/A, not zero
+  const bcards = h('div', { class: 'broadcaster-grid' }, bc.data.items.map((b) => U.BroadcasterCard(b, (x) => { f.broadcaster = f.broadcaster === x.id ? '' : x.id; f.offset = 0; redo(); }, f.broadcaster === b.id, { noData: noSchedule })));
+  const sourceOnce = h('small', { class: 'attr' }, 'Source: TVmaze (live API metadata). Audience figures are N/A unless a real measurement source supplies them.');
   const scatter = panel('Programmes vs scheduled broadcasts (per channel)', U.Scatter({ points: all.data.items.map((c) => ({ x: c.programmes, y: c.broadcasts, label: c.name })), xLabel: 'Programmes', yLabel: 'Scheduled broadcasts', label: 'Channels' }), 'Schedule relationship: how many broadcasts each distinct programme gets. Not an audience measure.');
-  const parts = [h('h2', { style: 'margin-top:0' }, 'Broadcasters'), bcards, bc.data.note && h('small', { style: 'color:var(--mute)' }, bc.data.note), U.brandState.enabled && h('small', { class: 'attr' }, U.brandState.attribution + ' ' + (U.brandState.scope_note || '')),
+  const parts = [h('h2', { style: 'margin-top:0' }, 'Broadcasters'), bcards, sourceOnce, bc.data.note && h('small', { style: 'color:var(--mute)' }, bc.data.note), U.brandState.enabled && h('small', { class: 'attr' }, U.brandState.attribution + ' ' + (U.brandState.scope_note || '')),
     h('h2', {}, 'Channels'), U.BroadcasterSelector(bc.data.items, f.broadcaster, (v) => { f.broadcaster = v; f.offset = 0; redo(); }, 'Filter channels by broadcaster'),
     ...envelopeNotes(res), U.FilterPanel(U.SearchInput(f.search, 'Search channels', (v) => { f.search = v; f.offset = 0; redo(); }), h('label', { class: 'fgroup' }, icon('sort'), sort), exportBtn('channels')),
     res.data.logo_note && h('small', { style: 'color:var(--mute)' }, res.data.logo_note),
@@ -366,7 +372,7 @@ function filterControls(upd) {
   const demoOk = state.status && state.status.config.demo_mode_available;
   const cmp = h('input', { type: 'checkbox' }); cmp.checked = F.compare; cmp.addEventListener('change', () => upd({ compare: cmp.checked }));
   const demo = h('input', { type: 'checkbox' }); demo.checked = F.demo; demo.addEventListener('change', () => upd({ demo: demo.checked }));
-  const out = [U.DateRangePicker(F, upd), U.PeriodSelector(F.granularity, (g) => upd({ granularity: g }))];
+  const out = [U.DateRangePicker(F, upd), h('span', { class: 'fgroup', title: 'How the charts bucket the selected date range (separate from the range itself)' }, h('small', {}, 'Group by'), U.PeriodSelector(F.granularity, (g) => upd({ granularity: g })))];
   if (CHANNEL_FILTER.has(current) && state.channelList) {
     const sel = h('select', { 'aria-label': 'Channel' }, h('option', { value: '' }, 'All channels'), state.channelList.map((c) => h('option', { value: c.channel_id }, c.name)));
     sel.value = F.channel; sel.addEventListener('change', () => upd({ channel: sel.value })); const chosen = state.channelList.find((c) => c.channel_id === F.channel); out.push(h('label', { class: 'fgroup' }, icon('live_tv'), chosen ? U.BrandLogo(chosen.name, { size: 'filter', kind: chosen.kind }) : null, sel));
@@ -376,6 +382,7 @@ function filterControls(upd) {
     sel.value = F.region; sel.addEventListener('change', () => upd({ region: sel.value })); out.push(h('label', { class: 'fgroup' }, icon('map'), sel));
   }
   out.push(h('label', { class: 'tog' }, cmp, 'Compare with previous period'));
+  out.push(h('button', { class: 'btn', type: 'button', onclick: () => render() }, icon('refresh'), 'Refresh'));
   if (demoOk) out.push(h('label', { class: 'tog', title: 'Shows clearly labelled synthetic audience figures' }, demo, icon('science'), 'Demo Mode (synthetic)'));
   return out;
 }

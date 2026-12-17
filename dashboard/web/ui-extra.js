@@ -260,16 +260,23 @@ function ChartCard(o) {
   draw(); return card;
 }
 
-function BroadcasterCard(b, onAnalytics, selected) {
-  const chans = b.channels.slice(0, 6), more = b.channels.length - chans.length;
-  const chg = b.change_pct == null ? null : h('span', { class: 'chg ' + (b.change_pct >= 0 ? 'up' : 'down') }, icon(b.change_pct >= 0 ? 'arrow_upward' : 'arrow_downward'), `${Math.abs(b.change_pct)}%`, h('small', {}, ' vs previous'));
-  return h('article', { class: 'card bcard interactive' + (selected ? ' sel' : ''), 'aria-label': `${b.name} broadcaster card` },
-    h('div', { class: 'top' }, BrandLogo(b, { size: 'lg' }), h('div', { style: 'min-width:0' }, h('h3', {}, b.name), h('small', {}, b.domain))),
-    h('div', { class: 'chan-list', 'aria-label': `${b.name} channels` }, b.channel_count ? [...chans.map((c) => h('span', { class: 'tag' }, c)), ...(more > 0 ? [h('span', { class: 'tag' }, `+${more} more`)] : [])] : h('small', { style: 'color:var(--text-2)' }, 'No channels in the schedule for this period')),
-    h('div', { class: 'stats' }, h('div', {}, h('b', {}, fmt(b.programmes)), h('small', {}, 'Programmes')), h('div', {}, h('b', {}, fmt(b.broadcasts)), h('small', {}, 'Scheduled broadcasts')), h('div', {}, h('b', {}, fmt(b.channel_count)), h('small', {}, 'Channels'))),
-    h('div', { class: 'stats' }, h('div', { title: b.audience_note }, h('b', {}, 'N/A'), h('small', {}, 'Audience viewers')), h('div', { title: b.audience_note }, h('b', {}, 'N/A'), h('small', {}, 'Audience share')), h('div', {}, h('b', {}, fmt(b.scheduled_hours, 1)), h('small', {}, 'Scheduled hours'))),
-    h('div', {}, U.Sparkline(b.sparkline, `${b.name} daily scheduled broadcasts`), chg),
-    h('div', { class: 'actions' }, U.SourceBadge('TVmaze', 'Live API metadata'), h('button', { class: 'btn', 'aria-pressed': String(!!selected), onclick: () => onAnalytics(b), 'aria-label': `View analytics for ${b.name}` }, icon('analytics'), 'View analytics')));
+/* Compact broadcaster card. `noData` (the selected period has no stored schedule) shows N/A instead of fabricated zeros. */
+function BroadcasterCard(b, onAnalytics, selected, opts = {}) {
+  const noData = !!opts.noData, hasSchedule = !noData && (b.broadcasts > 0 || b.channel_count > 0);
+  const chans = b.channels.slice(0, 4), more = b.channels.length - chans.length;
+  const num = (v, d) => (noData || v == null ? 'N/A' : fmt(v, d));
+  const metric = (label, value, hint) => h('div', { class: 'bm', title: hint || null }, h('dt', {}, label), h('dd', { class: value === 'N/A' ? 'na' : '' }, value));
+  const status = noData ? ['No data for selected period', 'warn', 'event_busy'] : hasSchedule ? ['Schedule data available', 'ok', 'check_circle'] : ['No scheduled broadcasts', 'neutral', 'remove_circle'];
+  const change = !noData && b.change_pct != null ? h('span', { class: 'chg ' + (b.change_pct >= 0 ? 'up' : 'down') }, icon(b.change_pct >= 0 ? 'arrow_upward' : 'arrow_downward'), `${Math.abs(b.change_pct)}% vs previous period`) : null;
+  return h('article', { class: 'card broadcaster-card bcard' + (selected ? ' sel' : ''), 'aria-label': `${b.name} broadcaster card` },
+    h('div', { class: 'bc-head' }, BrandLogo(b, { size: 'card' }), h('div', { class: 'bc-id' }, h('h3', {}, b.name), h('small', {}, b.domain))),
+    h('div', { class: 'bc-status' }, h('span', { class: `tag ${status[1]}` }, icon(status[2]), status[0]), change),
+    h('dl', { class: 'broadcaster-metrics' },
+      metric('Programmes', num(b.programmes)), metric('Scheduled broadcasts', num(b.broadcasts)),
+      metric('Available channels', num(b.channel_count), chans.length ? b.channels.join(', ') : 'No channels in the schedule for this period'), metric('Scheduled hours', num(b.scheduled_hours, 1)),
+      metric('Audience viewers', 'N/A', b.audience_note), metric('Audience share', 'N/A', b.audience_note)),
+    chans.length ? h('div', { class: 'chan-list', 'aria-label': `${b.name} channels` }, [...chans.map((c) => h('span', { class: 'tag' }, c)), ...(more > 0 ? [h('span', { class: 'tag' }, `+${more}`)] : [])]) : null,
+    h('div', { class: 'actions' }, h('button', { class: 'btn', 'aria-pressed': String(!!selected), onclick: () => onAnalytics(b), 'aria-label': `View analytics for ${b.name}` }, icon('analytics'), 'View analytics')));
 }
 
 Object.assign(U, { BroadcasterCard, Theme, ThemeToggle, ThemePreferences, setBrands, brandState, brandStatus, BrandHealthCard, BrandLogo, LegendLogo, WithLogo, BroadcasterSelector, Tooltip, Toast, Breadcrumbs, ProgressIndicator, ErrorState,
