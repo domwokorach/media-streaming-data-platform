@@ -120,7 +120,7 @@ function MetricCard(m, compare) {
   } else if (compare && m.available && m.previous != null) change = h('small', {}, m.previous === 0 ? 'No data in the previous period' : `Previous: ${compact(m.previous)}`);
   return h('div', { class: 'card metric' + (m.available ? '' : ' unavailable'), title: m.tooltip }, h('div', { class: 'label' }, icon(m.icon), m.label),
     h('b', { class: m.available && typeof m.value === 'string' ? 'txt' : '' }, val), change, m.available ? Sparkline(m.sparkline, m.label) : null,
-    SourceBadge(m.source, m.classification, m.updated_at), m.updated_at ? h('small', { class: 'upd' }, `Updated ${window.UI.londonDateTime ? window.UI.londonDateTime(m.updated_at) : m.updated_at}`) : h('small', { class: 'upd' }, m.available ? '' : (m.tooltip || 'No data source supplied')));
+    m.available || !m.reason ? SourceBadge(m.source, m.classification, m.updated_at) : h('p', { class: 'reason', title: `${m.source} · ${m.classification}` }, icon('info'), m.reason), m.updated_at ? h('small', { class: 'upd' }, `Updated ${window.UI.londonDateTime ? window.UI.londonDateTime(m.updated_at) : m.updated_at}`) : h('small', { class: 'upd' }, m.available ? '' : (m.tooltip || 'No data source supplied')));
 }
 function ago(sec) { if (sec == null) return 'N/A'; if (sec < 90) return `${sec}s ago`; if (sec < 5400) return `${Math.round(sec / 60)} min ago`; return `${Math.round(sec / 3600)} h ago`; }
 

@@ -9,6 +9,7 @@ const w = dom.window;
 w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
 w.eval(fs.readFileSync(path.join(web, 'components.js'), 'utf8'));
 w.eval(fs.readFileSync(path.join(web, 'ui-extra.js'), 'utf8'));
+w.eval(fs.readFileSync(path.join(web, 'views-providers.js'), 'utf8'));
 const U = w.UI;
 const count = (el, sel) => el.querySelectorAll(sel).length;
 
@@ -122,6 +123,38 @@ const bc = U.BroadcasterCard({ id: 'bbc', name: 'BBC', domain: 'bbc.co.uk', chan
 assert(bc.textContent.includes('N/A') && bc.querySelector('button').getAttribute('aria-label') === 'View analytics for BBC', 'broadcaster card: audience N/A + action');
 assert(bc.querySelector('.chan-list').textContent.includes('BBC One') && !/\[object/.test(bc.textContent), 'broadcaster card lists channel names, not [object ...]');
 assert(!/\[object/.test(U.BroadcasterCard({ id: 'x', name: 'X', domain: 'x.com', channels: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], channel_count: 8, programmes: 1, broadcasts: 1, scheduled_hours: 1, sparkline: [], change_pct: null, audience_note: 'n' }, () => {}).textContent), 'broadcaster card with overflow tag');
+// ---- data providers: every state has an icon AND a text label, messages are inert text ----
+const STATES = { connected: ['Connected', 'ok', 'check_circle'], connecting: ['Connecting', 'info', 'pending'], synchronising: ['Synchronising', 'info', 'sync'],
+  api_key_required: ['API key required', 'warn', 'key'], authentication_failed: ['Authentication failed', 'bad', 'lock'], rate_limit_exceeded: ['Rate limit exceeded', 'warn', 'speed'],
+  no_active_livestream: ['No active livestream', 'neutral', 'videocam_off'], licence_required: ['Licence required', 'warn', 'badge'], stale_data: ['Stale data', 'warn', 'schedule'],
+  provider_disabled: ['Provider disabled', 'neutral', 'block'], connection_failed: ['Connection failed', 'bad', 'cloud_off'] };
+const provOf = (state, extra = {}) => ({ id: 'x', name: 'Source', state, state_label: STATES[state][0], severity: STATES[state][1], icon: STATES[state][2], message: `msg for ${state}`,
+  source: 'S', classification: 'C', refresh_frequency: 'Every 60s', last_success_local: null, published_at: null, licence: 'L', attribution: 'A', syncing: false, ...extra });
+for (const st of Object.keys(STATES)) {
+  const b = U.ProviderBadge(provOf(st));
+  assert(b.textContent.includes(STATES[st][0]) && b.querySelector('.material-symbols-outlined').textContent === STATES[st][2], `provider badge ${st}: label and icon, not colour alone`);
+  assert(b.classList.contains(`sev-${STATES[st][1]}`) && b.getAttribute('role') === 'status', `provider badge ${st}: severity class and status role`);
+  const card = U.ProviderCard(provOf(st));
+  assert(card.textContent.includes(`msg for ${st}`) && card.textContent.includes('Never') && card.textContent.includes('Every 60s'), `provider card ${st}: message, refresh frequency, last sync`);
+}
+assert(Object.keys(STATES).length === 11, 'eleven provider states are covered');
+const evilProv = U.ProviderCard(provOf('connection_failed', { message: '<img src=x onerror=alert(1)><script>x()</script>', name: '<b>n</b>' }));
+assert(evilProv.querySelectorAll('img, script, b').length === 0 && evilProv.textContent.includes('<script>'), 'provider messages render as inert text');
+assert(U.ProviderBadge(provOf('synchronising', { syncing: true })).classList.contains('spin'), 'synchronising badge animates');
+const strip = U.ProvidersStrip([provOf('connected'), provOf('provider_disabled'), provOf('licence_required')]);
+assert(strip.querySelectorAll('.pill').length === 3 && strip.textContent.includes('Licence required'), 'sources strip lists every provider with its state');
+const quota = U.QuotaMeter({ used: 526, limit: 10000, guard_at: 9000, resets_at: '2026-12-18T08:00:00Z' });
+assert(quota.querySelector('[role=progressbar]').getAttribute('aria-valuenow') === '526' && quota.textContent.includes('pauses at 9,000'), 'quota meter');
+const ch = (o) => U.YouTubeChannelCard({ key: 'k', name: 'Sky News', handle: '@SkyNews', domain: 'sky.com', logo: null, url: 'https://www.youtube.com/channel/UC1', state: 'connected', message: '2 live streams',
+  total_viewers: 6250, stream_count: 2, streams: [{ video_id: 'a', title: 'Live <b>one</b>', viewers: 6000, started_at: '2026-12-17T08:00:00Z', url: 'https://www.youtube.com/watch?v=a' }, { video_id: 'b', title: 'Hidden', viewers: null, started_at: null, url: 'https://www.youtube.com/watch?v=b' }], ...o });
+const live = ch({});
+assert(live.textContent.includes('6,250') && live.textContent.includes('across 2 streams') && live.textContent.includes('count hidden') && !live.querySelector('li b'), 'channel card: total, streams, hidden counts, inert titles');
+assert(live.querySelector('a[target=_blank]').rel === 'noopener noreferrer', 'external links are noopener');
+const none = ch({ state: 'no_active_livestream', message: 'No livestream is broadcasting right now.', total_viewers: null, stream_count: 0, streams: [] });
+assert(none.querySelector('.big b').textContent === 'N/A' && none.textContent.includes('No livestream'), 'channel card without a stream shows N/A, never 0');
+// an unavailable metric explains why instead of showing a generic label
+const naReason = U.MetricCard({ id: 'total_viewers', label: 'Total audience viewers', icon: 'groups', available: false, value: null, unit: 'viewers', sparkline: [], source: 'UK audience measurement', classification: 'Unavailable data', updated_at: null, tooltip: 't', reason: 'No UK audience source connected. BARB is optional and disabled.' }, false);
+assert(naReason.textContent.includes('N/A') && naReason.querySelector('.reason').textContent.includes('BARB is optional') && !naReason.textContent.includes('none connected'), 'N/A metric shows a specific reason');
 // theme
 w.localStorage.setItem('theme-mode', 'dark'); U.Theme.apply(); assert(w.document.documentElement.dataset.theme === 'dark' && w.document.documentElement.dataset.themeMode === 'dark', 'theme dark');
 w.localStorage.setItem('theme-mode', 'light'); U.Theme.apply(); assert(w.document.documentElement.dataset.theme === 'light', 'theme light');

@@ -61,9 +61,16 @@ respected, `forced-colors` supported. Overlays (Modal, Drawer, BottomSheet) trap
 
 `ChartCard` wraps every chart: title, an accessible text summary, zoom/pan on long series, and export (SVG, PNG, CSV with formula-injection neutralised).
 
+## Data-provider components (`views-providers.js`)
+
+`ProviderBadge` (icon + text label + severity colour, never colour alone), `ProviderCard` (message, source, classification, refresh frequency, last sync, licence),
+`ProvidersStrip` (all sources on Overview), `QuotaMeter` and `YouTubeChannelCard` (BrandLogo, concurrent viewers or N/A, per-stream list, hidden counts shown as "count hidden").
+The header indicator shows the most important provider state; an unavailable metric card shows a specific reason (`m.reason`) rather than a generic label.
+The dashboard refreshes every 30 seconds; the server polls YouTube every 60 seconds on its own schedule.
+
 ## Navigation
 
-Analytics (Overview, Weekly, Monthly, Yearly, Population & Audience, Television Channels, Streaming Platforms, TV Schedule, News; plus the
+Analytics (Overview, Weekly, Monthly, Yearly, Population & Audience, Television Channels, Streaming Platforms, YouTube Live, TV Schedule, News; plus the
 preserved Programme Catalogue, Audience Analytics, UK Television), Platform Engineering (Data Catalogue, Data Products, Data Pipelines, API
 Monitoring, Data Quality, Infrastructure, Deployment History, System Health) and Administration (Settings, Documentation, Theme Preferences).
 Infrastructure needs an **admin** key and Deployment History an **operator** key; the server enforces this (`/platform/infrastructure`,

@@ -8,7 +8,7 @@ import pandas as pd
 import streamlit as st
 
 from dashboard import style
-from dashboard.queries import api_healthy, filters, snapshot, tv_schedule
+from dashboard.queries import api_healthy, api_json, filters, snapshot, tv_schedule
 
 ROOT = Path(__file__).resolve().parents[1]
 DB = os.getenv("SQLITE_PATH", str(ROOT / "var" / "events.db"))
@@ -107,6 +107,29 @@ def render_dashboard():
                 st.caption("No genre data in this schedule.")
         st.dataframe(pd.DataFrame(tv["rows"]), hide_index=True, use_container_width=True)
         st.caption("TVmaze supplies schedules and metadata only. Ratings are not audience viewing figures.")
+
+    st.divider()
+    st.subheader(":material/hub: Data providers")
+    status = api_json(API, "/api/v1/providers")
+    if status is None:
+        st.info(f"Provider status is unavailable because the platform API at {API} could not be reached. Start it with `make run`.")
+    else:
+        rows = [{"Provider": p["name"], "State": p["state_label"], "Message": p["message"], "Last success (London)": p["last_success_local"] or "never",
+                 "Refresh": p["refresh_frequency"]} for p in status["providers"]]
+        st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+        st.caption(status["note"])
+
+    st.subheader(":material/smart_display: YouTube livestreams (UK news channels)")
+    style.source("YouTube Data API v3", "Platform-reported livestream viewers")
+    yt = api_json(API, "/api/v1/analytics/youtube/live")
+    if yt is None:
+        st.info("YouTube livestream data is unavailable because the platform API could not be reached.")
+    else:
+        cols = st.columns(len(yt["channels"]))
+        for col, ch in zip(cols, yt["channels"]):
+            col.metric(ch["name"], f"{ch['total_viewers']:,}" if ch["total_viewers"] is not None else "N/A", help=ch["message"])
+            col.caption(ch["message"])
+        st.caption(yt["not_audience_note"] + f" Quota: {yt['quota']['used']:,} of {yt['quota']['limit']:,} units used today.")
 
     st.divider()
     st.subheader(":material/health_and_safety: Platform operations")

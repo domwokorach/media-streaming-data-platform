@@ -4,7 +4,7 @@
 const U = window.UI;
 const { h, icon, fmt, compact } = U;
 let shell = null;
-const REFRESH_SECONDS = 60;
+const REFRESH_SECONDS = 30;     // dashboard auto-refresh; the server polls YouTube every 60 s on its own schedule
 const $ = (s, r = document) => r.querySelector(s);
 const state = { filters: {}, countdown: REFRESH_SECONDS, token: 0, status: null };
 const RATING_NOTE = 'Programme ratings are TVmaze community scores (0–10). They are not audience viewing figures.';
@@ -96,6 +96,7 @@ views.overview = async (root) => {
   const res = await api('/analytics/overview' + fq());
   const d = res.data, trend = await api('/analytics/trends' + fq());
   const ch = await api('/analytics/channels' + fq({ limit: 8 }));
+  const pv = await api('/providers');
   const PRIMARY = ['total_viewers', 'avg_daily_viewers', 'peak_viewers', 'uk_population', 'population_reach', 'tv_channels', 'platforms', 'broadcasts', 'viewing_hours', 'freshness', 'api_availability', 'ingestion_success'];
   const byId = Object.fromEntries(d.cards.map((m) => [m.id, m]));
   const cards = PRIMARY.filter((id) => byId[id]).map((id) => U.MetricCard(byId[id], F.compare));
@@ -103,7 +104,7 @@ views.overview = async (root) => {
   root.replaceChildren(h('div', { class: 'page-head' }, h('div', {}, h('h2', {}, 'UK television and streaming overview'),
     h('p', {}, 'Schedules, channels and population from real sources. Audience measurements appear only when a measurement source supplies them; otherwise they show N/A.')),
     h('div', { class: 'toolbar' }, h('button', { class: 'btn', onclick: () => render() }, icon('refresh'), 'Refresh'), exportBtn('trends'))),
-    ...envelopeNotes(res), h('div', { class: 'cards' }, cards),
+    ...envelopeNotes(res), h('div', { class: 'cards' }, cards), U.ProvidersStrip(pv.providers),
     more.length ? h('details', { class: 'more-metrics' }, h('summary', {}, `Additional metrics (${more.length})`), h('div', { class: 'cards', style: 'margin-top:12px' }, more)) : null,
     note(RATING_NOTE, 'info'), audienceNote({ audience_available: d.cards.some((c) => c.id === 'avg_daily_viewers' && c.available) }),
     h('div', { class: 'grid2', style: 'margin-top:16px' },
@@ -342,11 +343,12 @@ views.quality = async (root) => {
     h('h2', {}, 'Field completeness (programmes)'), U.ChannelBarChart(q.fields.filter((x) => x.completeness != null).map((x) => ({ field: x.field, completeness: x.completeness })), 'field', 'completeness', '%'));
 };
 views.health = async (root) => {
-  const [hl, rd, st] = await Promise.all([api('/health'), api('/ready').catch((e) => ({ ready: false, database: e.message })), api('/status')]);
+  const [hl, rd, st, pv] = await Promise.all([api('/health'), api('/ready').catch((e) => ({ ready: false, database: e.message })), api('/status'), api('/providers')]);
   const kv = (o) => h('dl', { class: 'kv' }, Object.entries(o).flatMap(([k, v]) => [h('dt', {}, k.replaceAll('_', ' ')), h('dd', {}, String(v))]));
   root.replaceChildren(
     h('div', { class: 'cards' }, metric('Liveness', hl.status === 'ok' ? 'Healthy' : 'Unhealthy', 'favorite'), metric('Readiness', rd.ready ? 'Ready' : 'Not ready', 'database', `Database ${rd.database}`), metric('Overall status', st.status, 'health_and_safety'), metric('Uptime', `${Math.round(st.uptime_seconds / 60)} min`, 'timer', 'Current instance')),
     h('div', { class: 'grid2', style: 'margin-top:16px' }, panel('Configuration (non-secret)', kv(st.config)), panel('Upstream', kv({ provider: st.upstream.provider, state: st.upstream.state, last_request: st.upstream.last_request_at || 'N/A' }))),
+    h('h2', {}, 'Data providers'), h('p', { class: 'sub' }, pv.note), h('div', { class: 'cards provgrid' }, pv.providers.map(U.ProviderCard)),
     note('Serverless instances are ephemeral: each instance has its own local store and in-memory cache, refreshed from TVmaze on demand and by the scheduled job.', 'info'));
 };
 
@@ -398,9 +400,13 @@ async function render(auto) {
 function setConn(ok) { const c = $('#conn'); c.firstChild.className = 'dot ' + (ok ? 'ok' : 'bad'); c.lastChild.textContent = ok ? 'API connected' : 'API unreachable'; }
 async function refreshChrome() {
   try {
-    const st = await api('/status'); state.status = st; const c = $('#conn');
-    const map = { connected: ['ok', 'TVmaze connected'], degraded: ['warn', 'TVmaze degraded'], unknown: ['warn', 'No upstream calls yet'], disabled: ['warn', 'TVmaze disabled'] };
-    const [cls, txt] = map[st.upstream.state] || map.unknown; c.firstChild.className = 'dot ' + cls; c.lastChild.textContent = txt;
+    const [st, pv] = await Promise.all([api('/status'), api('/providers')]); state.status = st; state.providers = pv;
+    const c = $('#conn'), o = pv.overall;
+    // The indicator reports the most important provider state, in words and with an icon as well as a colour.
+    c.firstChild.className = 'dot ' + ({ ok: 'ok', info: 'warn', warn: 'warn', bad: 'bad', neutral: 'unknown' }[o.severity] || 'unknown');
+    const active = pv.providers.filter((p) => p.state !== 'provider_disabled').length;
+    c.lastChild.textContent = o.state === 'connected' ? `Connected · ${active} source${active === 1 ? '' : 's'}` : o.state_label;
+    c.title = pv.providers.map((p) => `${p.name}: ${p.state_label}. ${p.message}`).join('\n');
     $('#sync').lastChild.textContent = st.sync.last_successful_sync ? `Synced ${ago(st.sync.age_seconds)}${st.sync.stale ? ' (stale)' : ''}` : 'Never synced';
     $('#sync').title = `Last successful synchronisation (UTC): ${st.sync.last_successful_sync || 'never'}`;
     if (!state.filtersDrawn) { state.filtersDrawn = true; drawFilters(); }
@@ -411,6 +417,7 @@ async function loadBrands() {
   try { state.channelList = (await api('/analytics/channels' + qs({ preset: 'last_90_days', limit: 500 }))).data.items; } catch { state.channelList = []; }
 }
 function init() {
+  Object.assign(views, window.ProviderViews({ api, panel, note, state, render: () => render() }));
   Object.assign(views, window.PlatformViews({ api, h, icon, fmt, panel, table, note, empty, F, openProgramme, metric, exportBtn, state, render: () => render() }));
   views.ingestion = views.ingestion || views.pipelines;
   shell = U.AppShell({

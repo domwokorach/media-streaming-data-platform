@@ -365,6 +365,41 @@ def refresh_rankings(request: Request) -> dict:
     return _guard_source(lambda: service_mod.refresh_rankings(svc(request)), request, "operator", "Netflix rankings")
 
 
+@router.get("/providers", tags=["platform"], summary="Connection status of every data provider")
+def providers(request: Request, response: Response) -> dict:
+    """Eleven possible states with a plain-language message, last success, refresh frequency and source. Contains no secrets."""
+    _read(request)
+    response.headers["Cache-Control"] = "public, max-age=10, s-maxage=10"
+    return svc(request).provider_status()
+
+
+@router.get("/analytics/youtube/live", tags=["analytics"], summary="Concurrent livestream viewers on official UK news channels (YouTube)")
+def youtube_live(request: Request, response: Response) -> dict:
+    """Platform-reported YouTube viewers. Kept separate from UK television audience figures and never added to them."""
+    _read(request)
+    service = svc(request)
+    service.youtube.ensure_polled()           # serverless hosts poll on read (at most once per interval)
+    response.headers["Cache-Control"] = "public, max-age=15, s-maxage=15"
+    out = service.youtube.live()
+    out["provider"] = next(p for p in service.provider_status()["providers"] if p["id"] == "youtube-live")
+    return out
+
+
+@router.get("/analytics/youtube/history", tags=["analytics"], summary="Stored livestream history for weekly, monthly and yearly charts")
+def youtube_history(request: Request, response: Response, granularity: Literal["day", "week", "month", "quarter", "year"] = "day",
+                    start_date: date | None = None, end_date: date | None = None,
+                    channel: str | None = Query(None, pattern=r"^[a-z0-9-]{1,40}$")) -> dict:
+    _read(request)
+    response.headers["Cache-Control"] = "public, max-age=60, s-maxage=60"
+    return svc(request).youtube.history(granularity, start_date.isoformat() if start_date else None,
+                                        end_date.isoformat() if end_date else None, channel)
+
+
+@router.post("/ingestion/youtube/poll", tags=["ingestion"], summary="Poll YouTube livestream viewers now (operator)")
+def poll_youtube(request: Request) -> dict:
+    return _guard_source(lambda: svc(request).youtube.poll(force=True), request, "operator", "YouTube livestream poll")
+
+
 @router.post("/ingestion/youtube/refresh", tags=["ingestion"], summary="Load YouTube statistics (operator)")
 def refresh_youtube(request: Request) -> dict:
     return _guard_source(lambda: service_mod.refresh_youtube(svc(request)), request, "operator", "YouTube")

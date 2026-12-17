@@ -69,6 +69,22 @@ A BigQuery failure never fails the local ingestion; it is logged and recorded on
 `ci.yml` (lint, tests, Docker builds, dashboard render smoke test, Terraform validate), `security.yml` (pip-audit, bandit,
 CodeQL, weekly), `scheduled-ingestion.yml` (hourly refresh), `dependabot.yml` (pip, Actions, Terraform, Docker).
 
+## Data providers, YouTube polling and quota
+
+Provider states (Connected, Connecting, Synchronising, API key required, Authentication failed, Rate limit exceeded, No active livestream, Licence
+required, Stale data, Provider disabled, Connection failed) are served by `GET /api/v1/providers` and shown in the header, on Overview and on System Health.
+
+| Where it runs | How YouTube is polled | Notes |
+|---|---|---|
+| Local (`make dev`, uvicorn) | Background thread every `YOUTUBE_REFRESH_INTERVAL` s (60) | Started by the app lifespan; stops with it |
+| Cloud Run | Same thread, **if** the service has at least one instance and CPU always allocated (`cpu_idle = false`) | Otherwise the thread is throttled between requests; use a minimum-instance service for steady polling |
+| Vercel | On read: `GET /analytics/youtube/live` polls at most once per interval per instance | No background process on serverless. State is per instance and ephemeral, so history and the quota counter are not shared; search discovery is off by default. Use BigQuery or a Cloud Run service for durable history |
+
+Quota (default 10,000 units/day): steady state is about 1 unit/min for viewer polling plus about 1,440 units/day for discovery. The 100-unit `search.list`
+discovery runs every 3 h and finds long-running streams such as 24/7 news channels. The server pauses at 90 % and shows "Rate limit exceeded" with the reset time.
+The key lives only in the server environment: in GCP add the value to the `tv-youtube-api-key` secret (`gcloud secrets versions add tv-youtube-api-key --data-file=-`);
+on Vercel set `YOUTUBE_API_KEY` as a sensitive environment variable. The Terraform creates the empty secret container only.
+
 ## Analytics data sources and scheduling
 
 | Job | Command / endpoint | Suggested cadence |

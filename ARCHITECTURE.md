@@ -391,6 +391,29 @@ flowchart LR
 Decision: the SPA stays framework-free (no build step, strict CSP, nothing to break on Vercel); Streamlit remains the separate internal dashboard.
 Role gating is server-side (`/platform/infrastructure` admin, `/platform/deployments` operator); the browser only hides what it can't fetch.
 
+## Data provider and YouTube architecture
+
+```mermaid
+flowchart LR
+  subgraph Server
+    BG[Background poller<br/>local / Cloud Run] --> YT
+    READ[GET /analytics/youtube/live<br/>polls on read when serverless] --> YT
+    YT[YouTubeLive<br/>discover · poll · roll-up · quota guard] --> DB[(SQLite / BigQuery<br/>youtube_streams · samples · daily)]
+    YT --> BOOK[ProviderBook<br/>11 states + messages]
+    ONS[ONS loader<br/>background, on first need] --> BOOK
+    TVM[TVmaze pipeline] --> BOOK
+  end
+  YT -- key stays here --> API[(YouTube Data API v3)]
+  BOOK --> PROV[GET /providers]
+  DB --> LIVE[GET /analytics/youtube/live and /history]
+  PROV --> UI[Dashboard: header · overview · health · YouTube Live]
+  LIVE --> UI
+```
+
+Discovery cost is bounded: viewer polling is one 1-unit `videos.list` call per interval for all tracked streams; new streams are found through each channel's
+uploads playlist every 5 minutes and, less often, through `search.list` (100 units) for long-running 24/7 streams. Daily roll-ups (peak, mean, samples) feed
+the week/month/quarter/year charts so raw samples can be pruned (default 35 days) without losing history.
+
 ## UK TV and streaming architecture
 
 ```mermaid

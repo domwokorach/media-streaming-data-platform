@@ -111,3 +111,13 @@ def api_healthy(base_url: str) -> bool:
             return response.status == 200 and json.load(response).get("status") == "ok"
     except (OSError, URLError, ValueError, AttributeError):
         return False
+
+
+def api_json(base_url: str, path: str, timeout: float = 3) -> dict | None:
+    """GET a JSON document from the platform API. Returns None when it is unreachable or invalid; never raises."""
+    try:
+        with urlopen(base_url.rstrip("/") + path, timeout=timeout) as response:  # noqa: S310  # nosec B310 - operator-configured http(s) URL
+            data = json.load(response)
+            return data if isinstance(data, dict) else None
+    except (OSError, URLError, ValueError, AttributeError):
+        return None

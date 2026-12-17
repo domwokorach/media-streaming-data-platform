@@ -13,11 +13,11 @@ from tests.tv_support import make_service
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "dashboard" / "web"
 SECTIONS = ["Overview", "Weekly Analytics", "Monthly Analytics", "Yearly Analytics", "Population & Audience", "Television Channels",
-            "Streaming Platforms", "TV Schedule", "News", "Programme Catalogue", "Audience Analytics", "UK Television", "Data Catalogue",
+            "Streaming Platforms", "YouTube Live", "TV Schedule", "News", "Programme Catalogue", "Audience Analytics", "UK Television", "Data Catalogue",
             "Data Products", "Data Pipelines", "API Monitoring", "Data Quality", "Infrastructure", "Deployment History", "System Health",
             "Settings", "Documentation", "Theme Preferences"]
 NAV_GROUPS = ["Analytics", "Platform Engineering", "Administration"]
-JS_FILES = ["theme-init.js", "components.js", "ui-extra.js", "ui-shell.js", "views-platform.js", "app.js"]
+JS_FILES = ["theme-init.js", "components.js", "ui-extra.js", "ui-shell.js", "views-platform.js", "views-providers.js", "app.js"]
 
 
 def all_js() -> str:
@@ -29,7 +29,7 @@ def test_dashboard_served_to_browsers_and_json_to_clients(tmp_path):
     c = TestClient(create_app(object(), svc))
     html = c.get("/", headers={"accept": "text/html"})
     assert html.status_code == 200 and "text/html" in html.headers["content-type"]
-    assert "Media Streaming" in html.text and all(f"/assets/{f}" in html.text for f in ("app.js", "components.js", "ui-extra.js", "ui-shell.js", "views-platform.js", "tokens.css", "shell.css"))
+    assert "Media Streaming" in html.text and all(f"/assets/{f}" in html.text for f in ("app.js", "components.js", "ui-extra.js", "ui-shell.js", "views-platform.js", "views-providers.js", "tokens.css", "shell.css"))
     assert c.get("/", headers={"accept": "application/json"}).json()["status"] == "operational"
     assert c.get("/dashboard").status_code == 200 and c.get("/snapshot").status_code == 200
     assert c.get("/assets/app.js").status_code == 200 and c.get("/assets/app.css").status_code == 200

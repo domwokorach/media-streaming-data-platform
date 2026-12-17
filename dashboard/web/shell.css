@@ -206,3 +206,18 @@ main:focus,main:focus-visible{outline:none}
 .metric b{overflow-wrap:anywhere}.metric b.txt{overflow-wrap:anywhere}
 /* Icon ligatures render as long words ("autorenew") until the icon font loads; a fixed 1em box stops that from widening layouts */
 .material-symbols-outlined{display:inline-block;width:1em;height:1em;overflow:hidden;white-space:nowrap;letter-spacing:normal}
+
+/* data-provider status + YouTube livestreams */
+.pill.sev-ok{border-color:var(--success);color:var(--success-text)}.pill.sev-warn{border-color:var(--warning);color:var(--warning-text)}
+.pill.sev-bad{border-color:var(--error);color:var(--error-text)}.pill.sev-info{border-color:var(--info);color:var(--text)}.pill.sev-neutral{color:var(--text-2)}
+.pill.spin .material-symbols-outlined{animation:spin 1s linear infinite}
+.provgrid{grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr))}
+.card.provider{display:flex;flex-direction:column;gap:var(--s2)}.provider .ph{display:flex;gap:var(--s2);align-items:center;justify-content:space-between;flex-wrap:wrap}.provider h3{margin:0}
+.pmsg{margin:0;color:var(--text);display:flex;gap:6px;align-items:flex-start}.kv.small{font-size:var(--fs-sm)}.attr{color:var(--text-2);font-size:var(--fs-xs)}
+.sources-strip h3{display:flex;gap:6px;align-items:center;margin:0 0 var(--s2)}.sources-strip .chips{display:flex;flex-wrap:wrap;gap:var(--s2)}.sources-strip .chip{text-decoration:none;padding:0;border:0;background:none;min-height:0}
+.metric .reason{margin:var(--s2) 0 0;font-size:var(--fs-xs);color:var(--text-2);display:flex;gap:6px;align-items:flex-start;overflow-wrap:anywhere}.metric .reason .material-symbols-outlined{font-size:16px;flex:none}
+.ytgrid{grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
+.ytchan .top{display:flex;gap:var(--s3);align-items:center;margin-bottom:var(--s2)}.ytchan h3{margin:0}.ytchan .big{display:flex;align-items:baseline;gap:var(--s2);flex-wrap:wrap}.ytchan .big b{font-size:var(--fs-2xl);font-variant-numeric:tabular-nums}
+.ytchan.live{border-color:var(--success)}.streams{list-style:none;margin:var(--s2) 0 0;padding:0;display:grid;gap:6px;font-size:var(--fs-sm)}.streams li{display:flex;gap:var(--s2);align-items:baseline;flex-wrap:wrap}.streams a{flex:1;min-width:0;overflow-wrap:anywhere}.streams .v{font-weight:600;font-variant-numeric:tabular-nums}
+.quota .qhead{display:flex;flex-direction:column;gap:2px;margin-bottom:var(--s2)}
+.page-head .toolbar{flex-wrap:wrap;max-width:100%;min-width:0}.seg{max-width:100%;overflow-x:auto}

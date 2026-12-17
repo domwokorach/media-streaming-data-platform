@@ -11,7 +11,7 @@ try { axeSource = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8'
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:8051';
 const FULL = process.argv.includes('--full');
 const SHOTS = (process.argv.find((a) => a.startsWith('--shots=')) || '').split('=')[1];
-const ROUTES = ['overview', 'weekly', 'monthly', 'yearly', 'population', 'channels', 'streaming', 'schedule', 'news', 'catalogue', 'audience', 'uk-tv',
+const ROUTES = ['overview', 'weekly', 'monthly', 'yearly', 'population', 'channels', 'streaming', 'youtube', 'schedule', 'news', 'catalogue', 'audience', 'uk-tv',
   'data-catalogue', 'data-products', 'pipelines', 'monitoring', 'quality', 'infrastructure', 'deployments', 'health', 'ingestion', 'settings', 'docs', 'theme'];
 const ALL_VP = [[320, 568], [375, 667], [390, 844], [430, 932], [768, 1024], [1024, 768], [1280, 800], [1440, 900], [1920, 1080]];
 const VPS = FULL ? ALL_VP : [[320, 568], [768, 1024], [1440, 900]];
@@ -92,7 +92,7 @@ async function pageChecks(page, route, w, h, theme) {
         const t = await page.evaluate(() => document.documentElement.dataset.theme); if (t !== theme) fail(`${route}: theme is ${t}, expected ${theme}`);
         await pageChecks(page, route, w, h, theme);
         if (errs.length > before) fail(`${route} @${w}x${h} ${theme}: ${errs.slice(before).join(' | ')}`);
-        if (SHOTS && theme && ((w === 1440 && ['overview', 'channels', 'news', 'population', 'weekly', 'data-catalogue'].includes(route)) || (w === 768 && ['overview', 'channels'].includes(route)) || (w === 390 && ['overview', 'channels', 'news'].includes(route)))) {
+        if (SHOTS && theme && ((w === 1440 && ['overview', 'channels', 'news', 'population', 'weekly', 'data-catalogue', 'youtube', 'health'].includes(route)) || (w === 768 && ['overview', 'channels', 'youtube'].includes(route)) || (w === 390 && ['overview', 'channels', 'news', 'youtube'].includes(route)))) {
           fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `${w >= 1024 ? 'desktop' : w >= 768 ? 'tablet' : 'mobile'}-${route}-${theme}.png`) });
         }
       }
@@ -162,6 +162,54 @@ async function pageChecks(page, route, w, h, theme) {
       await btn.click(); const items = await page.$$eval('.chart-card .menu-pop:not([hidden]) button', (b) => b.map((x) => x.textContent.trim())); await page.keyboard.press('Escape');
       return items.length === 3 && items.some((t) => t.endsWith('Download CSV'));
     });
+    await ctx.close();
+  }
+
+  // ---------------- provider failure states (API intercepted) ----------------
+  console.log('provider states');
+  const META = { connected: ['Connected', 'ok', 'check_circle'], connecting: ['Connecting', 'info', 'pending'], synchronising: ['Synchronising', 'info', 'sync'],
+    api_key_required: ['API key required', 'warn', 'key'], authentication_failed: ['Authentication failed', 'bad', 'lock'], rate_limit_exceeded: ['Rate limit exceeded', 'warn', 'speed'],
+    no_active_livestream: ['No active livestream', 'neutral', 'videocam_off'], licence_required: ['Licence required', 'warn', 'badge'], stale_data: ['Stale data', 'warn', 'schedule'],
+    provider_disabled: ['Provider disabled', 'neutral', 'block'], connection_failed: ['Connection failed', 'bad', 'cloud_off'] };
+  const mk = (id, name, state, message) => ({ id, name, state, state_label: META[state][0], severity: META[state][1], icon: META[state][2], message, source: 'Test source', classification: 'Test classification',
+    refresh_frequency: 'Every 60s', last_attempt_at: null, last_success_at: null, last_success_local: null, published_at: null, details: {}, licence: 'Test licence', attribution: 'Test attribution', audience_data: false, syncing: state === 'synchronising', age_seconds: null });
+  const SCENARIOS = [
+    { name: 'key required / licence / stale', yt: 'api_key_required', ymsg: 'Set YOUTUBE_API_KEY (server-side secret) to load livestream viewers. Never place it in the browser.', others: { tvmaze: 'stale_data', ons: 'connecting', barb: 'licence_required', 'netflix-top10': 'synchronising' }, overall: 'Stale data' },
+    { name: 'auth failed / rate limit / failed', yt: 'authentication_failed', ymsg: 'Authentication failed: the API key was rejected. Check YOUTUBE_API_KEY and its restrictions.', others: { tvmaze: 'connection_failed', ons: 'rate_limit_exceeded', barb: 'provider_disabled', 'netflix-top10': 'provider_disabled' }, overall: 'Connection failed' },
+    { name: 'no active livestream', yt: 'no_active_livestream', ymsg: 'None of the 5 verified channels is broadcasting live right now. Checking again automatically.', others: { tvmaze: 'connected', ons: 'connected', barb: 'provider_disabled', 'netflix-top10': 'provider_disabled' }, overall: 'Connected' },
+  ];
+  for (const sc of SCENARIOS) for (const [w, h] of [[320, 568], [1440, 900]]) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: 'dark', hasTouch: w < 1024, reducedMotion: 'reduce' });
+    await stubBrandfetch(ctx);
+    const list = [mk('tvmaze', 'TVmaze', sc.others.tvmaze, `tvmaze ${sc.others.tvmaze}`), mk('ons', 'Office for National Statistics', sc.others.ons, `ons ${sc.others.ons}`), mk('youtube-live', 'YouTube livestreams', sc.yt, sc.ymsg),
+      mk('barb', 'BARB', sc.others.barb, `barb ${sc.others.barb}`), mk('netflix-top10', 'Netflix Top 10', sc.others['netflix-top10'], `netflix ${sc.others['netflix-top10']}`)];
+    const rank = { bad: 4, warn: 3, info: 2, ok: 1, neutral: 0 }; const active = list.filter((p) => p.state !== 'provider_disabled'); const top = active.reduce((a, b) => (rank[b.severity] > rank[a.severity] ? b : a));
+    const providers = { providers: list, overall: { state: top.state, state_label: top.state_label, severity: top.severity, icon: top.icon, message: top.message, counts: {} }, audience_reason: 'x', generated_at: new Date().toISOString(), note: 'States describe each source.' };
+    const names = ['BBC News', 'ITV News', 'Channel 4 News', '5 News', 'Sky News'];
+    const live = { source: 'YouTube Data API v3', classification: 'Platform-reported livestream viewers', measurement_type: 'x', refresh_frequency: 'Server polls every 60s; dashboard refreshes every 30s', not_audience_note: 'Platform-reported concurrent viewers of individual YouTube livestreams. Not UK television audience measurement.',
+      polled_at: null, provider: list[2], quota: { used: 9100, limit: 10000, guard_at: 9000, resets_at: '2026-12-18T08:00:00Z', unit: 'u' }, attribution: 'Livestream data via YouTube API Services.',
+      channels: names.map((n, i) => ({ key: 'k' + i, name: n, handle: '@' + n.replace(/ /g, ''), domain: 'bbc.co.uk', logo: null, channel_id: 'UC' + i, verified: true, url: null, state: sc.yt === 'no_active_livestream' ? 'no_active_livestream' : sc.yt, message: sc.ymsg, total_viewers: null, stream_count: 0, streams: [] })) };
+    await ctx.route('**/api/v1/providers', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(providers) }));
+    await ctx.route('**/api/v1/analytics/youtube/live', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(live) }));
+    const page = await ctx.newPage(); const errs = [];
+    page.on('pageerror', (e) => errs.push(e.message));
+    for (const route of ['overview', 'health', 'youtube']) {
+      const tag = `states[${sc.name}] ${route} @${w}`;
+      await page.goto(`${BASE}/#/${route}`, { waitUntil: 'domcontentloaded' }); await ready(page); await page.waitForTimeout(400);
+      const info = await page.evaluate(() => ({ text: document.querySelector('#main').innerText, conn: document.querySelector('#conn').innerText, over: document.documentElement.scrollWidth - document.documentElement.clientWidth }));
+      for (const p of list) if (route !== 'youtube' || p.id === 'youtube-live') if (!info.text.includes(p.state_label)) fail(`${tag}: state label "${p.state_label}" for ${p.name} is not shown`);
+      if (route === 'youtube' && !info.text.includes(sc.ymsg.slice(0, 40))) fail(`${tag}: meaningful YouTube message not shown`);
+      if (route === 'youtube' && !/9,100 of 10,000/.test(info.text)) fail(`${tag}: quota use not shown`);
+      if (!info.conn.includes(sc.overall === 'Connected' ? 'Connected' : sc.overall)) fail(`${tag}: header indicator "${info.conn}" should reflect "${sc.overall}"`);
+      if (/Unavailable data|none connected/.test(info.conn)) fail(`${tag}: generic unavailable label in the header`);
+      if (info.over > 1) fail(`${tag}: horizontal overflow ${info.over}px`);
+      if (axeSource) {
+        await page.evaluate(axeSource);
+        const res = await page.evaluate(() => axe.run(document, { preload: false, runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] }, resultTypes: ['violations'] }).then((r) => r.violations.map((v) => ({ id: v.id, impact: v.impact, n: v.nodes.length, sample: v.nodes[0].target.join(' ') }))));
+        for (const v of res) if (v.impact === 'serious' || v.impact === 'critical') fail(`${tag}: axe ${v.id} (${v.impact}) x${v.n}: ${v.sample}`);
+      }
+    }
+    if (errs.length) fail(`states[${sc.name}] @${w}: ${errs[0]}`);
     await ctx.close();
   }
   await browser.close();

@@ -9,11 +9,13 @@ Rules enforced here:
   and a matching ONS population (same nation and age band) both exist.
 """
 import hashlib
+import time
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
 from . import periods
 from .periods import Range, pct_change
+from .providers import audience_reason
 from .store_ext import AGE_BANDS, Ext, slug
 from .timeutil import iso, utcnow
 
@@ -57,6 +59,28 @@ class Analytics:
         self.svc = service
         self.ext = Ext(service.store)
         self.tz = service.settings.timezone
+        self._pcache: tuple[float, list[dict]] | None = None
+
+    # -- meaningful "why is this N/A" messages -----------------------------------------------
+    def _providers(self) -> list[dict]:
+        if self._pcache and time.monotonic() - self._pcache[0] < 5:
+            return self._pcache[1]
+        built = self.svc.providers.build(self.svc)
+        self._pcache = (time.monotonic(), built)
+        return built
+
+    def reason(self, metric_id: str) -> str:
+        """Specific, truthful explanation for an unavailable metric, from the live provider states."""
+        prov = {p["id"]: p for p in self._providers()}
+        if metric_id == "uk_population":
+            return f"ONS population: {prov['ons']['message']}"
+        if metric_id == "population_reach":
+            return "Needs measured reach for the same nation and age band as the ONS population; none is available (no BARB data)."
+        if metric_id in ("api_availability", "ingestion_success"):
+            return f"TVmaze: {prov['tvmaze']['message']}"
+        if metric_id in ("tv_channels", "platforms", "programmes", "broadcasts", "freshness", "top_channel", "top_programme"):
+            return f"No schedule data for this selection. TVmaze: {prov['tvmaze']['message']}"
+        return audience_reason(list(prov.values()))
 
     # -- context --------------------------------------------------------------------------
     def frame(self, q: Q) -> tuple[Range, Range]:
@@ -106,8 +130,8 @@ class Analytics:
             return obs, CLS_DEMO, [self.prov("demo", "Platform demo generator", "Deterministic synthetic values",
                                              "On request", CLS_DEMO, iso(utcnow()), True,
                                              "Synthetic: not a measurement of any real audience")]
-        return [], CLS_NA, [self.prov("audience", "none connected", "No audience source supplied data", "n/a", CLS_NA,
-                                      None, False, "Import BARB data (admin) or enable a licensed provider")]
+        return [], CLS_NA, [self.prov("audience", "UK audience measurement", "No audience source supplied data", "n/a", CLS_NA,
+                                      None, False, audience_reason(self._providers()))]
 
     def demo_obs(self, q: Q, rng: Range) -> list[dict]:
         """Deterministic synthetic daily audience per discovered channel. Clearly labelled; never real."""
@@ -171,7 +195,8 @@ class Analytics:
                 "change_pct": pct_change(value, prev) if has and compare else None, "unit": unit,
                 "sparkline": spark if has else [], "source": source, "classification": cls if has else CLS_NA,
                 "updated_at": updated, "tooltip": note or label,
-                "display": "N/A" if not has else None}
+                "display": "N/A" if not has else None,
+                "reason": None if has else self.reason(id_)}
 
     def operational_cards(self, q: Q, rng: Range) -> list[dict]:
         """UK population (ONS), population reach (only for a matching nation + age band) and platform telemetry."""

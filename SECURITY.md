@@ -84,6 +84,17 @@ identity or audit trail); TVmaze content is third-party and is escaped/validated
 | Supply chain | ONS boundary file is a pinned static asset with attribution; Netflix/ONS downloads are HTTPS-only |
 | Demo gating | `?demo=true` returns 403 unless `DEMO_MODE_ENABLED=true` |
 
+### Data providers and YouTube
+
+| Control | Implementation |
+| --- | --- |
+| API key secrecy | `YOUTUBE_API_KEY` is read only from the server environment / Secret Manager (Terraform creates an empty `tv-youtube-api-key` container). It is excluded from `repr`, never logged, never in a response (a test searches every public response, the log output and the front-end source for the key), and error messages are built from the Google error *reason*, never the URL |
+| Least privilege | The key only needs the YouTube Data API v3 (read-only, public data). Restrict it to that API in Google Cloud and, where possible, to the server's egress IPs |
+| Quota abuse | A local quota guard pauses at 90 % of `YOUTUBE_DAILY_QUOTA`, quota errors are not retried, and `POST /ingestion/youtube/poll` needs an operator key. Public reads never call YouTube more than once per interval |
+| Channel identity | A channel is trusted only if its handle resolves to a GB channel (the `@5News` handle is a US local station and is rejected) |
+| Data separation | Livestream viewers live in their own tables and endpoints and are never mixed into audience observations, reach or market share |
+| Provider messages | States and messages are server-generated text, rendered with `textContent`; no upstream text is interpreted as markup |
+
 ### Dashboard UI and news
 
 | Control | Implementation |

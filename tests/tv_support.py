@@ -55,7 +55,7 @@ class Transport:
 def settings(**kw) -> Settings:
     base = {"db_path": ":memory:", "max_retries": 2, "lazy_refresh": False, "rate_limit_per_minute": 1000,
             "admin_api_key": "admin-key", "operator_api_key": "op-key", "cron_secret": "cron-key",
-            "upstream_requests_per_10s": 1000}
+            "upstream_requests_per_10s": 1000, "ons_enabled": False}     # tests never reach the real ONS; opt in with a mocked transport
     return Settings(**{**base, **kw})
 
 
