@@ -108,6 +108,7 @@ Data Editor on the `tv` dataset plus Job User on the project, and rotate it. Pre
 | --- | --- |
 | No HTML injection | No `innerHTML`/`eval` anywhere in `dashboard/web` (tested); all content set via `textContent`; CSP `script-src 'self'` |
 | News feeds | Parsed with DTD/entity rejection and a 2 MB cap, markup stripped, links must be https on the publisher's own host, thumbnails never rendered, `rel="noopener noreferrer"`, cached with stale fallback |
+| Logo availability | The logo health card reports per-session load/fallback state only; nothing is fetched server-side, because Brandfetch does not permit programmatic CDN access. |
 | Logo CDN | `cdn.brandfetch.io` is in `img-src` only when `BRANDFETCH_ENABLED=true`; Brandfetch needs the request origin, so `Referrer-Policy` is `strict-origin-when-cross-origin` (origin only, never path/query). The client ID is public by design; an API key must never be added |
 | Admin data | `/platform/infrastructure` (admin) reports configuration as booleans only; `/platform/deployments` needs operator. The UI hides these links without a key, but the server is the control |
 | API key in the browser | Kept in `sessionStorage` for the tab only (cleared on close), sent as `X-API-Key`; use it only on devices you trust |

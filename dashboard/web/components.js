@@ -86,7 +86,7 @@ function ChannelSelector(channels, selected, onChange, max = 4) {
     channels.map((c) => {
       const on = selected.includes(c.channel_id);
       return h('button', { type: 'button', class: 'chip brandchip' + (on ? ' on' : ''), 'aria-pressed': String(on), onclick: () => {
-        const next = on ? selected.filter((x) => x !== c.channel_id) : [...selected, c.channel_id].slice(-max); onChange(next); } }, window.UI.BrandLogo ? window.UI.BrandLogo(c.name, { size: 'sm', kind: c.kind }) : null, c.name);
+        const next = on ? selected.filter((x) => x !== c.channel_id) : [...selected, c.channel_id].slice(-max); onChange(next); } }, window.UI.BrandLogo ? window.UI.BrandLogo(c.name, { size: 'filter', kind: c.kind }) : null, c.name);
     }));
   return box;
 }
@@ -173,7 +173,7 @@ function SeriesChart({ type = 'line', labels, series, unit = '', height = 240, l
       if (stacked) base = base.map((b, i) => b + (se.values[i] || 0));
     });
   }
-  const legend = h('div', { class: 'legend row' }, series.map((se, k) => { const i = h('i'); i.style.background = color(k); return h('span', {}, i, se.name); }));
+  const legend = h('div', { class: 'legend row' }, series.map((se, k) => { const i = h('i'); i.style.background = color(k); return h('span', { class: 'row-logo' }, i, window.UI.LegendLogo ? window.UI.LegendLogo(se.name) : null, se.name); }));
   return h('div', {}, svg, legend);
 }
 const AudienceLineChart = (labels, series, unit) => SeriesChart({ type: 'line', labels, series, unit, label: 'Audience trend' });
@@ -199,7 +199,7 @@ function Doughnut(rows, label, value, unit = '') {
     const c = s('circle', { cx: 21, cy: 21, r: 15.9155, fill: 'none', 'stroke-width': 7, 'stroke-dasharray': `${pct} ${100 - pct}`, 'stroke-dashoffset': offset });
     c.style.stroke = COLORS[i % COLORS.length]; offset -= pct; tipOn(c, `${r[label]}: ${fmt(r[value])}${unit} (${pct.toFixed(1)}%)`); svg.append(c);
   });
-  return h('div', { class: 'donut-wrap' }, svg, h('div', { class: 'legend' }, rows.map((r, i) => { const sw = h('i'); sw.style.background = COLORS[i % COLORS.length]; return h('div', {}, sw, `${r[label]} (${fmt(r[value])})`); })));
+  return h('div', { class: 'donut-wrap' }, svg, h('div', { class: 'legend' }, rows.map((r, i) => { const sw = h('i'); sw.style.background = COLORS[i % COLORS.length]; return h('div', { class: 'row-logo' }, sw, window.UI.LegendLogo ? window.UI.LegendLogo(r[label]) : null, `${r[label]} (${fmt(r[value])})`); })));
 }
 const MarketShareChart = (rows, label, value) => Doughnut(rows, label, value, '');
 function DemographicsChart(rows, label, value, unit) { return ChannelBarChart(rows.map((r) => ({ ...r })), label, value, unit); }
@@ -270,7 +270,7 @@ function DataTable(cols, rows, empty = 'No rows', opts = {}) {
 function ChannelCard(c, onOpen, selected) {
   const initials = c.name.split(/\s+/).map((w) => w[0]).join('').slice(0, 3).toUpperCase();
   return h('div', { class: 'card channel' + (selected ? ' sel' : ''), role: 'group', 'aria-label': c.name },
-    h('div', { class: 'ch-head' }, window.UI.BrandLogo(c.name, { size: 'md', kind: c.kind }), h('div', {}, h('b', {}, c.name), h('small', {}, `#${c.rank} · ${c.kind === 'tv' ? 'TV channel' : 'Streaming platform'}`))),
+    h('div', { class: 'ch-head' }, window.UI.BrandLogo(c.name, { size: 'rank', kind: c.kind }), h('div', {}, h('b', {}, c.name), h('small', {}, `#${c.rank} · ${c.kind === 'tv' ? 'TV channel' : 'Streaming platform'}`))),
     h('dl', { class: 'kv' }, h('dt', {}, 'Programmes'), h('dd', {}, fmt(c.programmes)), h('dt', {}, 'Scheduled broadcasts'), h('dd', {}, fmt(c.broadcasts)),
       h('dt', {}, 'Scheduled hours'), h('dd', {}, fmt(c.scheduled_hours, 1)), h('dt', {}, 'Peak hours'), h('dd', {}, c.peak_hours.length ? c.peak_hours.map((x) => `${String(x).padStart(2, '0')}:00`).join(', ') : 'N/A'),
       h('dt', {}, 'Audience viewers'), h('dd', {}, fmt(c.audience_viewers)), h('dt', {}, 'Audience share'), h('dd', {}, c.audience_share_pct == null ? 'N/A' : c.audience_share_pct + '%'),

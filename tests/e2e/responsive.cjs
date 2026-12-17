@@ -67,6 +67,31 @@ async function pageChecks(page, route, w, h, theme) {
   }
   const logos = await page.evaluate(() => ({ img: [...document.querySelectorAll('.brand-logo img')].filter((i) => i.complete && i.naturalWidth > 0).length, broken: [...document.querySelectorAll('.brand-logo img')].filter((i) => i.complete && i.naturalWidth === 0).length, fallback: document.querySelectorAll('.brand-logo.initials').length }));
   notes.push({ tag, logos });
+  // logo size scale from the design spec (px at desktop / tablet / mobile) + proportions + visible logos per page
+  const EXP = { card: [64, 56, 48], rank: [40, 36, 32], table: [32, 28, 24], legend: [24, 24, 20], filter: [24, 24, 20] };
+  const idx = w >= 1024 ? 0 : w >= 768 ? 1 : 2;
+  const sizeProblems = await page.evaluate(({ EXP, idx }) => {
+    const out = [];
+    for (const el of document.querySelectorAll('.brand-logo')) {
+      const key = [...el.classList].find((c) => c.startsWith('sz-'))?.slice(3);
+      if (!EXP[key] || el.classList.contains('wide')) continue;
+      const r = el.getBoundingClientRect(); if (r.width === 0) continue;
+      if (Math.abs(r.width - EXP[key][idx]) > 0.6 || Math.abs(r.height - EXP[key][idx]) > 0.6) out.push(`${key} is ${r.width.toFixed(1)}x${r.height.toFixed(1)}, spec ${EXP[key][idx]}`);
+      const img = el.querySelector('img');
+      if (img) {
+        if (getComputedStyle(img).objectFit !== 'contain') out.push(`${key} image object-fit is ${getComputedStyle(img).objectFit}`);
+        if (img.naturalWidth > 0) { const ir = img.getBoundingClientRect(); const natural = img.naturalWidth / img.naturalHeight, shown = ir.width / ir.height; if (Math.abs(natural - shown) > 0.02 && getComputedStyle(img).objectFit !== 'contain') out.push(`${key} image distorted`); }
+        if (img.complete && img.naturalWidth === 0) out.push(`${key} broken image placeholder`);
+      }
+    }
+    return [...new Set(out)];
+  }, { EXP, idx });
+  for (const m of sizeProblems) fail(`${tag}: logo ${m}`);
+  const LOGO_EXPECT = { channels: ['card', 'rank'], schedule: ['table'], 'uk-tv': ['table'], news: ['filter'], catalogue: ['table'] };
+  for (const sz of LOGO_EXPECT[route] || []) {
+    const n = await page.evaluate((z) => [...document.querySelectorAll(`.brand-logo.sz-${z} img`)].filter((i) => i.complete && i.naturalWidth > 0).length, sz);
+    if (n === 0) fail(`${tag}: no loaded ${sz}-size broadcaster logo on this page`);
+  }
   if (axeSource && (w === 320 || w === 1440 || (!FULL && w === 768))) {
     await page.evaluate(axeSource);
     const res = await page.evaluate(() => axe.run(document, { preload: false, runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] }, resultTypes: ['violations'] }).then((r) => r.violations.map((v) => ({ id: v.id, impact: v.impact, n: v.nodes.length, sample: v.nodes[0].target.join(' ').slice(0, 90) }))));

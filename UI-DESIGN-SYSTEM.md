@@ -82,6 +82,28 @@ Infrastructure needs an **admin** key and Deployment History an **operator** key
 five broadcasters; anything else gets initials, never a guess). Logos are lazy, sized with `object-fit: contain`, never recoloured, have alt text
 `"{name} logo"`, and fall back to initials when disabled, unmatched or broken. Logos sit on a white plate in both themes so marks stay legible without being recoloured.
 
+**Registry and mapping.** `services/tv/brands.py` is the single source of truth: five broadcasters (domain, documented channels, a match
+rule, explicit aliases such as `5`, `5STAR`, `5USA`). Matching is case-insensitive, normalises whitespace/punctuation/`&`, and is anchored
+so `Skyline`, `E40`, `Channel 40`, `Dave` and `Netflix` never match. `GET /api/v1/tv/brands` returns the map for **every stored channel**
+(not just the current date window), the documented channels and any validated `?names=` extras, with `channel_match` saying whether each
+came from an alias or a rule. A channel resolves to its parent broadcaster's logo, and the alt text says so ("BBC logo (parent
+broadcaster of BBC Two)"); it is never labelled as the channel's own logo.
+
+**`BrandLogo` states.** Initials hold the space while the image loads invisibly (no layout shift, no broken-image box), then swap in;
+error, a 0-pixel image or an 8 s timeout (started only once the logo is on screen, so lazy loading cannot cause a false timeout) fall
+back to initials or a Material icon. A domain that failed is not requested again in the session. System Health > Broadcaster logos lists
+which logos loaded or fell back and why.
+
+| Size class | Desktop | Tablet (<1024) | Mobile (<768) | Used for |
+|---|---|---|---|---|
+| `card` | 64 | 56 | 48 | broadcaster cards |
+| `rank` | 40 | 36 | 32 | channel cards, rankings, programme details |
+| `table` | 32 | 28 | 24 | schedule and data tables, programme cards |
+| `legend` | 24 | 24 | 20 | chart legends (known broadcasters only) |
+| `filter` | 24 | 24 | 20 | channel filters, chips, news |
+
+Logos sit on a neutral white tile (`object-fit: contain`, never stretched, cropped or recoloured) so they stay legible in dark mode.
+
 Constraints from Brandfetch's terms (checked against their docs): the URL must be embedded in an `<img>` (no programmatic fetching or caching), the
 browser must send the origin as `Referer` (so `Referrer-Policy` is `strict-origin-when-cross-origin`), and the CSP allows `cdn.brandfetch.io` only
 when `BRANDFETCH_ENABLED=true`. The logo is the *broadcaster's* mark, not the individual channel's. These are third-party trademarks: check each

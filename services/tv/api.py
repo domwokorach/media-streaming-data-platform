@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from . import audience, platform
+from . import brands as brand_registry
 from . import service as service_mod
 from .analytics import NATIONS, Q
 from .config import Settings
@@ -450,12 +451,15 @@ def admin_logs(request: Request, limit: int = Query(100, ge=1, le=500)) -> dict:
 
 # -- brands, broadcasters, news and platform views -------------------------------------------------
 @router.get("/tv/brands", tags=["tv"], summary="Broadcaster brand logos (Brandfetch) for discovered channels")
-def tv_brands(request: Request, response: Response) -> dict:
+def tv_brands(request: Request, response: Response,
+              names: str = Query("", max_length=2000, description="Extra comma-separated channel names to resolve (max 100)")) -> dict:
     _read(request)
     response.headers["Cache-Control"] = PUBLIC_CACHE
-    names = [r["channel"] for r in svc(request).analytics.ext.channel_stats(
-        svc(request).analytics.frame(Q())[0])]
-    return platform.brands(svc(request), names)
+    extra = [n.strip() for n in names.split(",") if n.strip()][:100]
+    extra = [n for n in extra if len(n) <= 80]
+    known = svc(request).analytics.ext.channel_names()                       # all stored channels, not just the current window
+    documented = [c for b in platform.BROADCASTERS for c in b["channels"]]    # BBC iPlayer, ITVX... may never appear in a schedule
+    return platform.brands(svc(request), list(dict.fromkeys([*known, *documented, *extra])))
 
 
 @router.get("/analytics/broadcasters", tags=["analytics"], summary="BBC, ITV, Channel 4, Channel 5 and Sky aggregates")
@@ -564,6 +568,6 @@ def csp_for(request: Request) -> str:
     """CSP, widened to the logo CDN only when logos are configured."""
     st = getattr(request.app.state, "tv", None)
     s = getattr(st, "settings", None)
-    if s is not None and s.brandfetch_enabled and s.brandfetch_client_id:
-        return CSP_BASE.replace("https://static.tvmaze.com", "https://static.tvmaze.com https://cdn.brandfetch.io")
+    if s is not None and brand_registry.enabled(s):
+        return CSP_BASE.replace("https://static.tvmaze.com", f"https://static.tvmaze.com https://{brand_registry.api_host(s)}")
     return CSP_BASE

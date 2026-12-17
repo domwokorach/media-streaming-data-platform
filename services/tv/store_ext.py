@@ -127,6 +127,14 @@ class Ext:
             return self._run(sql + " WHERE geography_code=? ORDER BY age_group", (region_code,))
         return self._run(sql + " ORDER BY geography_code, age_group")
 
+    def channel_names(self) -> list[str]:
+        """Every channel / platform name ever stored (independent of any date window), for broadcaster matching."""
+        rows = self._run("SELECT network AS n FROM tv_episodes WHERE network IS NOT NULL UNION "
+                         "SELECT streaming_platform FROM tv_episodes WHERE streaming_platform IS NOT NULL UNION "
+                         "SELECT network FROM tv_programmes WHERE network IS NOT NULL UNION "
+                         "SELECT streaming_platform FROM tv_programmes WHERE streaming_platform IS NOT NULL")
+        return sorted({r["n"] for r in rows if r["n"]})
+
     # -- rankings ------------------------------------------------------------------------
     def replace_rankings(self, rows: list[dict]) -> int:
         cols = ["week", "country", "category", "rank", "title", "season_title", "weeks_in_top10", "source", "ingested_at"]

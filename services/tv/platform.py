@@ -14,45 +14,25 @@ from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from urllib.parse import urlparse
 
+# ---- broadcaster brands: the registry, channel matching and logo URLs live in brands.py (single source of truth) ----
+from .brands import BROADCASTERS, broadcaster_for, logo  # noqa: E402,F401
+from .brands import enabled as brands_enabled  # noqa: E402
+from .brands import match as brand_match
 from .cache import TTLCache
 from .client import UpstreamError, urllib_transport
 from .store_ext import slug
 
-# ---- broadcaster brands -----------------------------------------------------------------------------
-# A domain logo is the broadcaster's brand, not an individual channel's logo (BBC One, ITV2 ...).
-BROADCASTERS = (
-    {"id": "bbc", "name": "BBC", "domain": "bbc.co.uk", "prefixes": ("bbc",), "exact": ()},
-    {"id": "itv", "name": "ITV", "domain": "itv.com", "prefixes": ("itv",), "exact": ()},
-    {"id": "channel4", "name": "Channel 4", "domain": "channel4.com", "prefixes": ("channel 4", "more4", "film4"),
-     "exact": ("e4",)},
-    {"id": "channel5", "name": "Channel 5", "domain": "channel5.com", "prefixes": ("channel 5",), "exact": ()},
-    {"id": "sky", "name": "Sky", "domain": "sky.com", "prefixes": ("sky",), "exact": ()},
-)
-
-
-def broadcaster_for(channel_name: str) -> dict | None:
-    low = (channel_name or "").lower().strip()
-    for b in BROADCASTERS:
-        if low in b["exact"] or any(low.startswith(p) for p in b["prefixes"]):
-            return b
-    return None
-
-
-def logo(settings, domain: str) -> dict | None:
-    if not (settings.brandfetch_enabled and settings.brandfetch_client_id):
-        return None
-    return {"url": f"{settings.brandfetch_api_url}/{domain}?c={settings.brandfetch_client_id}", "domain": domain,
-            "scope": "broadcaster", "source": "Brandfetch"}
-
 
 def brands(service, names: list[str]) -> dict:
     s = service.settings
-    return {"enabled": bool(s.brandfetch_enabled and s.brandfetch_client_id),
+    matched = {n: m for n in names if (m := brand_match(n))}
+    return {"enabled": brands_enabled(s),
             "attribution": "Logos via Brandfetch. Broadcaster names and logos are trademarks of their owners.",
-            "scope_note": "Logos are broadcaster-level, not the logo of each individual channel.",
-            "broadcasters": [{"id": b["id"], "name": b["name"], "domain": b["domain"], "logo": logo(s, b["domain"])}
-                             for b in BROADCASTERS],
-            "channels": {n: b["id"] for n in names if (b := broadcaster_for(n))}}
+            "scope_note": "Logos are broadcaster-level (the parent brand), not the logo of each individual channel.",
+            "broadcasters": [{"id": b["id"], "name": b["name"], "domain": b["domain"], "channels": list(b["channels"]),
+                              "logo": logo(s, b["domain"])} for b in BROADCASTERS],
+            "channels": {n: m["broadcaster"]["id"] for n, m in matched.items()},
+            "channel_match": {n: m["basis"] for n, m in matched.items()}}
 
 
 def broadcaster_cards(service, q, rng, prev, analytics) -> list[dict]:
@@ -256,7 +236,7 @@ def infrastructure(service) -> dict:
                                    "CRON_SECRET": bool(s.cron_secret), "YOUTUBE_API_KEY": bool(s.youtube_api_key),
                                    "BRANDFETCH_CLIENT_ID": bool(s.brandfetch_client_id)},
             "integrations": {"tvmaze": s.tvmaze_enabled, "bigquery": service.pipeline.sink is not None,
-                             "brandfetch": s.brandfetch_enabled, "demo_mode_available": s.demo_mode_enabled,
+                             "brandfetch": brands_enabled(s), "brandfetch_switch": s.brandfetch_enabled, "demo_mode_available": s.demo_mode_enabled,
                              "dashboard_public": s.dashboard_public},
             "store": {"engine": "sqlite", "ephemeral": runtime()["runtime"] == "vercel"},
             "limits": {"rate_limit_per_minute": s.rate_limit_per_minute, "refresh_interval_seconds": s.refresh_interval}}

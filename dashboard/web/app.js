@@ -67,7 +67,7 @@ async function openProgramme(id) {
     const p = await api(`/tv/programmes/${id}`); const src = safeUrl(p.image); const link = safeUrl(p.source_url);
     dlg.root.querySelector('h2').textContent = p.programme_name;
     body.replaceChildren(
-      (p.network || p.streaming_platform) && h('p', { style: 'margin:0 0 8px' }, U.WithLogo(p.network || p.streaming_platform, { kind: p.streaming_platform ? 'streaming' : 'tv' })),
+      (p.network || p.streaming_platform) && h('p', { style: 'margin:0 0 8px' }, U.WithLogo(p.network || p.streaming_platform, { size: 'rank', kind: p.streaming_platform ? 'streaming' : 'tv' })),
       h('div', { class: 'detail', style: 'margin-top:12px' }, src ? h('img', { src, alt: `${p.programme_name} artwork`, referrerpolicy: 'no-referrer' }) : h('div', {}),
         h('div', {}, h('p', {}, p.description || 'No description supplied by the source.'), h('dl', { class: 'kv' },
           ...[['Network', p.network], ['Streaming platform', p.streaming_platform], ['Country', p.country], ['Language', p.language], ['Status', p.programme_status], ['Genres', (p.genres || []).join(', ') || null], ['Runtime', p.runtime && `${p.runtime} min`], ['Rating (community)', p.programme_rating], ['Premiered', p.premiered], ['Last updated (UTC)', p.last_updated]].flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v ?? 'N/A')])),
@@ -142,7 +142,7 @@ views.channels = async (root) => {
     const ok = details.filter(Boolean);
     const dates = [...new Set(ok.flatMap((d) => d.data.daily.map((x) => x.date)))].sort();
     parts.push(panel('Channel comparison — scheduled broadcasts per day', U.SeriesChart({ type: 'line', labels: dates, series: ok.map((d) => ({ name: d.data.channel.name, values: dates.map((dt) => (d.data.daily.find((x) => x.date === dt) || {}).broadcasts ?? 0) })), label: 'Channel comparison' })),
-      table([{ h: 'Channel', f: (r) => U.WithLogo(r.name, { kind: r.kind }) }, { h: 'Broadcasts', f: (r) => fmt(r.broadcasts) }, { h: 'Programmes', f: (r) => fmt(r.programmes) }, { h: 'Scheduled hours', f: (r) => fmt(r.scheduled_hours, 1) }, { h: 'Audience share', f: (r) => (r.audience_share_pct == null ? 'N/A' : r.audience_share_pct + '%') }], ok.map((d) => d.data.channel)));
+      table([{ h: 'Channel', sort: (r) => r.name, f: (r) => U.WithLogo(r.name, { size: 'table', kind: r.kind }) }, { h: 'Broadcasts', f: (r) => fmt(r.broadcasts) }, { h: 'Programmes', f: (r) => fmt(r.programmes) }, { h: 'Scheduled hours', f: (r) => fmt(r.scheduled_hours, 1) }, { h: 'Audience share', f: (r) => (r.audience_share_pct == null ? 'N/A' : r.audience_share_pct + '%') }], ok.map((d) => d.data.channel)));
   } else parts.push(note('Select two or more channels above to compare them.'));
   parts.push(scatter, res.data.items.length ? h('div', { class: 'chgrid' }, res.data.items.map((c) => U.ChannelCard(c, openChannel, sel.includes(c.channel_id)))) : empty('No channels match these filters', 'live_tv'),
     pager(res.data.total, 12, f.offset, (o) => { f.offset = o; redo(); }),
@@ -156,7 +156,7 @@ async function openChannel(c) {
   const res = await api(`/analytics/channels/${c.channel_id}` + fq({ granularity: 'day' })).catch((e) => { toast(e.message); return null; });
   if (!res) return;
   const d = res.data;
-  U.Drawer({ title: c.name, content: h('div', {}, h('p', { style: 'margin:0 0 8px' }, U.WithLogo(c.name, { kind: c.kind })),
+  U.Drawer({ title: c.name, content: h('div', {}, h('p', { style: 'margin:0 0 8px' }, U.WithLogo(c.name, { size: 'rank', kind: c.kind })),
     ...envelopeNotes(res),
     h('div', { class: 'grid2' }, panel('Daily scheduled broadcasts', U.SeriesChart({ type: 'bar', labels: d.daily.map((x) => x.date), series: [{ name: 'Broadcasts', values: d.daily.map((x) => x.broadcasts) }] })),
       panel('Peak viewing periods (scheduled hour)', U.SeriesChart({ type: 'bar', labels: d.hour_profile.map((x) => String(x.hour).padStart(2, '0')), series: [{ name: 'Broadcasts', values: d.hour_profile.map((x) => x.broadcasts) }] }))),
@@ -252,9 +252,11 @@ async function scheduleView(root, kind) {
   const rng = await api('/analytics/range' + fq());
   const r = rng.range;
   const [networks, genres, chans] = await Promise.all([api('/tv/networks'), api('/tv/genres'), api('/analytics/channels' + fq({ limit: 15 }))]);
-  const names = networks.items.filter((n) => n.kind === (kind === 'uk-tv' ? 'tv' : 'streaming')).map((n) => n.name);
+  const inBroadcaster = (n) => !f.broadcaster || U.brandState.channels[n] === f.broadcaster;
+  const names = networks.items.filter((n) => n.kind === (kind === 'uk-tv' ? 'tv' : 'streaming')).map((n) => n.name).filter(inBroadcaster);
   const data = await api((kind === 'uk-tv' ? '/tv/schedule' : '/tv/streaming') + qs({ [kind === 'uk-tv' ? 'channel' : 'platform']: f.channel, date_from: r.start_date, date_to: r.end_date, genre: f.genre, q: f.q, limit: 25, offset: f.offset }));
   const redo = () => render(); const set = (k) => (v) => { f[k] = v; f.offset = 0; redo(); };
+  const setBroadcaster = (id) => { f.broadcaster = id; if (f.channel && id && U.brandState.channels[f.channel] !== id) f.channel = ''; f.offset = 0; redo(); };   // a channel from another broadcaster is dropped
   const sel = (label, opts, val, cb) => { const s = h('select', { 'aria-label': label }, h('option', { value: '' }, 'All'), opts.map((o) => h('option', { value: o }, o))); s.value = val || ''; s.addEventListener('change', () => cb(s.value)); return h('label', { class: 'fgroup' }, label, s); };
   const streaming = kind === 'streaming' ? await api('/analytics/streaming' + fq()) : null;
   const extra = kind === 'uk-tv' ? panel('Broadcasts per TV channel (selected period)', U.ChannelBarChart(chans.data.items, 'name', 'broadcasts')) :
@@ -262,9 +264,10 @@ async function scheduleView(root, kind) {
   const rank = streaming && streaming.data.rankings;
   root.replaceChildren(h('small', { style: 'color:var(--mute)' }, `Selected range: ${r.start_date} → ${r.end_date} (${rng.timezone})`), extra,
     rank && panel('Netflix UK Top 10 (popularity ranking — not viewer counts)', rank.available ? table([{ h: 'Week', k: 'week' }, { h: 'Category', k: 'category' }, { h: 'Rank', k: 'rank' }, { h: 'Title', k: 'title' }, { h: 'Weeks in Top 10', k: 'weeks_in_top10' }], rank.items.slice(0, 20)) : empty('Rankings not loaded yet (operator: refresh rankings)', 'leaderboard'), rank.notice),
+    kind === 'uk-tv' ? U.BroadcasterSelector(Object.values(U.brandState.broadcasters), f.broadcaster, setBroadcaster, 'Filter channels by broadcaster') : null,
     U.FilterPanel(sel(kind === 'uk-tv' ? 'Channel' : 'Platform', names, f.channel, set('channel')), sel('Genre', genres.items.map((g) => g.genre), f.genre, set('genre')), U.SearchInput(f.q, 'Programme or episode', (v) => set('q')(v)),
       h('button', { class: 'btn', onclick: () => { state.filters[kind] = null; redo(); } }, icon('filter_alt_off'), 'Reset')),
-    table([{ h: 'Date', k: 'broadcast_date' }, { h: 'Time', k: 'broadcast_time' }, { h: 'Channel', f: (x) => x.channel || 'N/A' }, { h: 'Programme', wrap: true, f: link }, { h: 'Episode', wrap: true, f: (x) => [x.season != null && x.number != null ? `S${x.season}E${x.number} ` : '', x.episode_title || ''].join('') || 'N/A' },
+    table([{ h: 'Date', k: 'broadcast_date' }, { h: 'Time', k: 'broadcast_time' }, { h: 'Channel', sort: (x) => x.channel || '', f: (x) => (x.channel ? U.WithLogo(x.channel, { size: 'table', kind: x.schedule_kind === 'streaming' ? 'streaming' : 'tv' }) : 'N/A') }, { h: 'Programme', wrap: true, f: link }, { h: 'Episode', wrap: true, f: (x) => [x.season != null && x.number != null ? `S${x.season}E${x.number} ` : '', x.episode_title || ''].join('') || 'N/A' },
       { h: 'Runtime', f: (x) => (x.runtime ? `${x.runtime} min` : 'N/A') }, { h: 'Genres', f: (x) => x.genres.join(', ') || 'N/A' }], data.items, 'No broadcasts in this range. Try a wider date range or backfill history.'),
     pager(data.total, 25, f.offset, (o) => { f.offset = o; redo(); }), h('p', { style: 'color:var(--mute);font-size:13px' }, `Times in ${data.timezone}. ${data.source.notice}.`));
 }
@@ -282,7 +285,7 @@ views.schedule = async (root) => {
   root.replaceChildren(h('small', { style: 'color:var(--mute)' }, `Selected range: ${r.start_date} → ${r.end_date} (${rng.timezone})`),
     U.FilterPanel(sel('Channel / platform', networks.items.map((n) => n.name), f.channel, set('channel')), sel('Genre', genres.items.map((g) => g.genre), f.genre, set('genre')), U.SearchInput(f.q, 'Programme or episode', set('q')),
       h('button', { class: 'btn', onclick: () => { state.filters.sched = null; redo(); } }, icon('filter_alt_off'), 'Reset'), exportBtn('schedule')),
-    table([{ h: 'Date', k: 'broadcast_date' }, { h: 'Time', k: 'broadcast_time' }, { h: 'Type', f: (x) => (x.schedule_kind === 'tv' ? 'TV' : 'Streaming') }, { h: 'Channel', f: (x) => x.channel || 'N/A' }, { h: 'Programme', wrap: true, f: link }, { h: 'Episode', wrap: true, f: (x) => x.episode_title || 'N/A' }, { h: 'Runtime', f: (x) => (x.runtime ? `${x.runtime} min` : 'N/A') }], merged, 'No broadcasts in this range'),
+    table([{ h: 'Date', k: 'broadcast_date' }, { h: 'Time', k: 'broadcast_time' }, { h: 'Type', f: (x) => (x.schedule_kind === 'tv' ? 'TV' : 'Streaming') }, { h: 'Channel', sort: (x) => x.channel || '', f: (x) => (x.channel ? U.WithLogo(x.channel, { size: 'table', kind: x.schedule_kind === 'streaming' ? 'streaming' : 'tv' }) : 'N/A') }, { h: 'Programme', wrap: true, f: link }, { h: 'Episode', wrap: true, f: (x) => x.episode_title || 'N/A' }, { h: 'Runtime', f: (x) => (x.runtime ? `${x.runtime} min` : 'N/A') }], merged, 'No broadcasts in this range'),
     pager(Math.max(tv.total, st.total), 30, f.offset, (o) => { f.offset = o; redo(); }), h('p', { style: 'color:var(--mute);font-size:13px' }, `Times in ${tv.timezone}. Combined TV and streaming view of the stored schedule.`));
 };
 views.catalogue = async (root) => {
@@ -348,7 +351,7 @@ views.health = async (root) => {
   root.replaceChildren(
     h('div', { class: 'cards' }, metric('Liveness', hl.status === 'ok' ? 'Healthy' : 'Unhealthy', 'favorite'), metric('Readiness', rd.ready ? 'Ready' : 'Not ready', 'database', `Database ${rd.database}`), metric('Overall status', st.status, 'health_and_safety'), metric('Uptime', `${Math.round(st.uptime_seconds / 60)} min`, 'timer', 'Current instance')),
     h('div', { class: 'grid2', style: 'margin-top:16px' }, panel('Configuration (non-secret)', kv(st.config)), panel('Upstream', kv({ provider: st.upstream.provider, state: st.upstream.state, last_request: st.upstream.last_request_at || 'N/A' }))),
-    h('h2', {}, 'Data providers'), h('p', { class: 'sub' }, pv.note), h('div', { class: 'cards provgrid' }, pv.providers.map(U.ProviderCard)),
+    U.BrandHealthCard(), h('h2', {}, 'Data providers'), h('p', { class: 'sub' }, pv.note), h('div', { class: 'cards provgrid' }, pv.providers.map(U.ProviderCard)),
     note('Serverless instances are ephemeral: each instance has its own local store and in-memory cache, refreshed from TVmaze on demand and by the scheduled job.', 'info'));
 };
 
@@ -366,7 +369,7 @@ function filterControls(upd) {
   const out = [U.DateRangePicker(F, upd), U.PeriodSelector(F.granularity, (g) => upd({ granularity: g }))];
   if (CHANNEL_FILTER.has(current) && state.channelList) {
     const sel = h('select', { 'aria-label': 'Channel' }, h('option', { value: '' }, 'All channels'), state.channelList.map((c) => h('option', { value: c.channel_id }, c.name)));
-    sel.value = F.channel; sel.addEventListener('change', () => upd({ channel: sel.value })); out.push(h('label', { class: 'fgroup' }, icon('live_tv'), sel));
+    sel.value = F.channel; sel.addEventListener('change', () => upd({ channel: sel.value })); const chosen = state.channelList.find((c) => c.channel_id === F.channel); out.push(h('label', { class: 'fgroup' }, icon('live_tv'), chosen ? U.BrandLogo(chosen.name, { size: 'filter', kind: chosen.kind }) : null, sel));
   }
   if (REGION_FILTER.has(current)) {
     const sel = h('select', { 'aria-label': 'Region' }, h('option', { value: '' }, 'All UK'), [['england', 'England'], ['scotland', 'Scotland'], ['wales', 'Wales'], ['northern-ireland', 'Northern Ireland']].map(([v, l]) => h('option', { value: v }, l)));

@@ -65,17 +65,62 @@ const evil = U.DataTable([{ h: 'X', k: 'x' }], [{ x: '<img src=x onerror=alert(1
 assert(count(evil, 'img') === 0, 'text is not parsed as HTML');
 
 // ---- extended components (Brief 3) ----
-// BrandLogo: opt-in, lazy, sized (no layout shift), descriptive alt, falls back to initials on error, never recoloured
-U.setBrands({ enabled: false, broadcasters: [{ id: 'bbc', name: 'BBC', domain: 'bbc.co.uk', logo: null }], channels: { 'BBC One': 'bbc' } });
-assert(U.BrandLogo('BBC One').classList.contains('initials') && U.BrandLogo('BBC One').textContent === 'BO', 'disabled -> initials');
-U.setBrands({ enabled: true, attribution: 'Logos via Brandfetch', broadcasters: [{ id: 'bbc', name: 'BBC', domain: 'bbc.co.uk', logo: { url: 'https://cdn.brandfetch.io/bbc.co.uk?c=CID' } }], channels: { 'BBC One': 'bbc' } });
-const bl = U.BrandLogo('BBC One', { size: 'lg' }), im = bl.querySelector('img');
-assert(im && im.getAttribute('loading') === 'lazy' && im.getAttribute('alt') === 'BBC logo' && im.getAttribute('width') === '56' && im.getAttribute('decoding') === 'async', 'logo attrs');
-assert(!im.getAttribute('src').includes('track') && im.getAttribute('src') === 'https://cdn.brandfetch.io/bbc.co.uk?c=CID', 'no extra tracking parameters');
-im.dispatchEvent(new w.Event('error'));
-assert(bl.classList.contains('initials') && bl.getAttribute('aria-label') === 'BBC (logo unavailable)', 'broken logo -> accessible fallback');
-assert(U.BrandLogo('Dave').classList.contains('initials') && U.BrandLogo('Dave').textContent === 'DAV', 'unmatched channel keeps initials (no guessing)');
+// ---- BrandLogo: parent-broadcaster logos, every state, never a broken-image box ----
+const BBC = { id: 'bbc', name: 'BBC', domain: 'bbc.co.uk', logo: { url: 'https://cdn.brandfetch.io/bbc.co.uk?c=CID' } };
+const ITV = { id: 'itv', name: 'ITV', domain: 'itv.com', logo: { url: 'https://cdn.brandfetch.io/itv.com?c=CID' } };
+const resetBrands = (enabled, list = [BBC, ITV], channels = { 'BBC One': 'bbc', 'BBC Two': 'bbc', ITVX: 'itv', 5: 'channel5' }) => { U.brandState.failed.clear(); U.brandState.loaded.clear(); U.setBrands({ enabled, attribution: 'Logos via Brandfetch', broadcasters: list, channels }); };
+const timers = []; const realSet = w.setTimeout, realClear = w.clearTimeout; w.setTimeout = (fn, ms) => { timers.push({ fn, ms }); return timers.length; }; w.clearTimeout = (id) => { if (timers[id - 1]) timers[id - 1].cleared = true; };
+const decode = (img, n = 64) => { Object.defineProperty(img, 'naturalWidth', { value: n, configurable: true }); img.dispatchEvent(new w.Event('load')); };
+
+resetBrands(false, [{ ...BBC, logo: null }]);
+assert(U.BrandLogo('BBC One').classList.contains('initials') && U.BrandLogo('BBC One').textContent === 'BO' && !U.BrandLogo('BBC One').querySelector('img'), 'disabled -> initials, no image requested');
+
+resetBrands(true);
+let bl = U.BrandLogo('BBC One', { size: 'lg' }), im = bl.querySelector('img');
+assert(im && bl.classList.contains('loading') && bl.classList.contains('initials') && bl.classList.contains('sz-card'), 'loading: initials hold the space, image loads hidden, lg maps to the card size');
+assert(im.getAttribute('src') === 'https://cdn.brandfetch.io/bbc.co.uk?c=CID' && !/[?&](utm_|track|ref)/.test(im.getAttribute('src')) && im.getAttribute('decoding') === 'async', 'exact URL, no tracking parameters');
+assert(im.getAttribute('referrerpolicy') === 'strict-origin-when-cross-origin', 'origin is sent (Brandfetch requires it), path is not');
+assert(im.getAttribute('alt') === 'BBC logo (parent broadcaster of BBC One)' && bl.getAttribute('title').includes('broadcaster logo'), 'parent logo is never labelled as the channel logo');
+decode(im);
+assert(!bl.classList.contains('initials') && !bl.classList.contains('loading') && bl.querySelector('img.ready') && U.brandState.loaded.has('bbc.co.uk'), 'loaded -> logo shown, initials gone');
+assert(U.BrandLogo('BBC', { size: 'rank' }).querySelector('img').getAttribute('alt') === 'BBC logo', 'a broadcaster named directly keeps a plain alt');
+
+resetBrands(true);
+bl = U.BrandLogo('BBC One'); im = bl.querySelector('img'); im.dispatchEvent(new w.Event('error'));
+assert(bl.classList.contains('initials') && !bl.querySelector('img') && U.brandStatus().failed[0].domain === 'bbc.co.uk' && U.brandStatus().failed[0].reason === 'blocked or unavailable', 'error -> fallback, failure recorded with a reason');
+assert(!U.BrandLogo('BBC Two').querySelector('img') && U.BrandLogo('BBC Two').classList.contains('initials'), 'a domain that failed is not requested again this session (duplicate-request prevention)');
+assert(U.BrandLogo('ITVX').querySelector('img'), 'other broadcasters are unaffected by one failure');
+
+resetBrands(true);
+bl = U.BrandLogo('BBC One'); im = bl.querySelector('img'); Object.defineProperty(im, 'naturalWidth', { value: 0, configurable: true }); im.dispatchEvent(new w.Event('load'));
+assert(bl.classList.contains('initials') && U.brandStatus().failed[0].reason === 'empty image', 'a 0-pixel "image" is a failure, not a blank box');
+
+// timeout: the clock only starts when the logo is on screen (lazy loading must not trigger a false timeout)
+resetBrands(true); timers.length = 0;
+const observers = []; w.IntersectionObserver = class { constructor(cb) { this.cb = cb; observers.push(this); } observe() {} disconnect() {} };
+bl = U.BrandLogo('BBC One'); im = bl.querySelector('img');
+assert(timers.length === 0 && im.getAttribute('loading') === 'lazy', 'lazy image, no timeout armed while off screen');
+observers[0].cb([{ isIntersecting: false }]); assert(timers.length === 0, 'still off screen: still no timeout');
+observers[0].cb([{ isIntersecting: true }]); assert(timers.length === 1 && timers[0].ms === 8000, 'on screen: 8 s timeout armed');
+timers[0].fn(); assert(bl.classList.contains('initials') && U.brandStatus().failed[0].reason === 'timed out', 'timeout -> fallback');
+delete w.IntersectionObserver;
+w.setTimeout = realSet; w.clearTimeout = realClear;
+
+// size scale (desktop/tablet/mobile pixel values are CSS; the class names are the contract)
+resetBrands(true);
+for (const [size, cls] of [['card', 'sz-card'], ['rank', 'sz-rank'], ['table', 'sz-table'], ['legend', 'sz-legend'], ['filter', 'sz-filter'], ['lg', 'sz-card'], ['md', 'sz-rank'], ['sm', 'sz-filter']]) assert(U.BrandLogo('BBC One', { size }).classList.contains(cls), `size ${size} -> ${cls}`);
+// unmatched or hostile names: initials only, never HTML, never a guessed logo
+assert(U.BrandLogo('Dave').classList.contains('initials') && U.BrandLogo('Dave').textContent === 'DAV' && !U.BrandLogo('Dave').querySelector('img'), 'unmatched channel keeps initials (no guessing)');
+const hostile = U.BrandLogo('<img src=x onerror=alert(1)>'); assert(!hostile.querySelector('img') && hostile.classList.contains('initials'), 'hostile channel name is text');
 assert(U.BrandLogo('Netflix', { kind: 'streaming' }).querySelector('.material-symbols-outlined'), 'streaming fallback icon');
+assert(U.LegendLogo('Dave') === null && U.LegendLogo('BBC One').querySelector('img') && (resetBrands(false), U.LegendLogo('BBC One') === null), 'legend logos only for known broadcasters, and only when enabled');
+
+// monitoring card: says plainly why logos are missing
+resetBrands(false); assert(/switched off.*BRANDFETCH_ENABLED/.test(U.BrandHealthCard().textContent) && U.BrandHealthCard().textContent.includes('Off'), 'health card: logos off');
+resetBrands(true); const hc = U.BrandLogo('BBC One'); hc.querySelector('img').dispatchEvent(new w.Event('error'));
+assert(/did not serve 1 of 2/.test(U.BrandHealthCard().textContent) && /allowed domains/.test(U.BrandHealthCard().textContent) && U.BrandHealthCard().textContent.includes('Fallback (blocked or unavailable)'), 'health card: names the failure and the fix');
+resetBrands(true); const ok2 = U.BrandLogo('ITVX'); decode(ok2.querySelector('img')); assert(/1 of 2 broadcaster logos loaded/.test(U.BrandHealthCard().textContent), 'health card: success');
+resetBrands(true, [BBC, ITV]);
 const sel = U.BroadcasterSelector([{ id: 'bbc', name: 'BBC' }, { id: 'itv', name: 'ITV' }], 'bbc', () => {});
 assert(sel.querySelectorAll('button[aria-pressed="true"]').length === 1 && sel.getAttribute('role') === 'group', 'accessible broadcaster selection');
 

@@ -30,27 +30,76 @@ function ThemePreferences() {
 }
 
 /* ---------------- brand logos ---------------- */
-const brandState = { enabled: false, broadcasters: {}, channels: {}, attribution: '' };
-function setBrands(data) { brandState.enabled = !!data.enabled; brandState.attribution = data.attribution || ''; brandState.channels = data.channels || {}; brandState.broadcasters = Object.fromEntries((data.broadcasters || []).map((b) => [b.id, b])); }
-const initialsOf = (name) => { const w = String(name || '?').replace(/[^A-Za-z0-9 ]/g, '').split(/\s+/).filter(Boolean); return (w.length === 1 ? w[0].slice(0, 3) : w.map((x) => x[0]).join('').slice(0, 3)).toUpperCase() || '?'; };
-/* BrandLogo(target, {size}) – target is a broadcaster id, a channel name, or a broadcaster object. Never stretches, crops or recolours. */
-function BrandLogo(target, opts = {}) {
-  const size = opts.size || 'md';
-  const b = typeof target === 'object' && target ? target : (brandState.broadcasters[target] || brandState.broadcasters[brandState.channels[target]]);
-  const name = (b && b.name) || (typeof target === 'string' ? target : 'Channel');
-  const wrap = h('span', { class: `brand-logo sz-${size}` + (opts.wide ? ' wide' : '') });
-  const fallback = () => { wrap.className = `brand-logo initials sz-${size}`; wrap.replaceChildren(opts.kind === 'streaming' ? icon('play_circle') : h('span', { 'aria-hidden': 'true' }, initialsOf(typeof target === 'string' ? target : name))); wrap.setAttribute('role', 'img'); wrap.setAttribute('aria-label', `${name} (logo unavailable)`); };
-  const logo = b && b.logo && b.logo.url;
-  if (!logo || !brandState.enabled) { fallback(); return wrap; }
-  const px = { sm: 24, md: 40, lg: 56 }[size];
-  const img = h('img', { src: logo, alt: `${name} logo`, width: String(px), height: String(px), loading: 'lazy', decoding: 'async' });
-  img.addEventListener('error', fallback, { once: true });
-  wrap.title = `${name} · broadcaster logo via Brandfetch`; wrap.append(img); return wrap;
+/* Broadcaster logos. A Brandfetch domain logo is the PARENT broadcaster's brand (BBC for BBC Two); it is never presented as a
+   channel logo. The server owns the registry and the channel -> broadcaster map; this component only renders it.
+   Sizes (px desktop/tablet/mobile): card 64/56/48 · rank 40/36/32 · table 32/28/24 · legend 24/24/20 · filter 24/24/20. */
+const brandState = { enabled: false, broadcasters: {}, channels: {}, attribution: '', loaded: new Set(), failed: new Map() };
+const LOGO_TIMEOUT_MS = 8000;
+const SIZE_ALIAS = { lg: 'card', md: 'rank', sm: 'filter' };          // names used before the size scale existed
+function setBrands(data) {
+  brandState.enabled = !!data.enabled; brandState.attribution = data.attribution || ''; brandState.channels = data.channels || {};
+  brandState.broadcasters = Object.fromEntries((data.broadcasters || []).map((b) => [b.id, b]));
 }
-const WithLogo = (name, opts = {}) => h('span', { class: 'with-logo' }, BrandLogo(name, { size: 'sm', ...opts }), h('span', {}, name));
+/* logo availability monitoring (this browser session): which broadcaster logos loaded, which fell back and why */
+function brandStatus() {
+  const total = Object.keys(brandState.broadcasters).length;
+  return { enabled: brandState.enabled, total, loaded: [...brandState.loaded], failed: [...brandState.failed].map(([domain, reason]) => ({ domain, reason })), attribution: brandState.attribution };
+}
+const initialsOf = (name) => { const w = String(name || '?').replace(/[^A-Za-z0-9 ]/g, '').split(/\s+/).filter(Boolean); return (w.length === 1 ? w[0].slice(0, 3) : w.map((x) => x[0]).join('').slice(0, 3)).toUpperCase() || '?'; };
+/* Resolve a target (broadcaster id, channel name, or broadcaster object) to {broadcaster, label, parent}. parent = the logo belongs to a
+   broadcaster that is different from the channel being named. */
+function brandFor(target) {
+  if (target && typeof target === 'object') return { b: target, label: target.name, parent: false };
+  const direct = brandState.broadcasters[target] || Object.values(brandState.broadcasters).find((x) => x.name === target);     // by id or by name
+  if (direct) return { b: direct, label: direct.name, parent: false };
+  const b = brandState.broadcasters[brandState.channels[target]];
+  return { b, label: String(target || 'Channel'), parent: !!b && b.name !== target };
+}
+function BrandLogo(target, opts = {}) {
+  const size = SIZE_ALIAS[opts.size] || opts.size || 'rank';
+  const { b, label, parent } = brandFor(target);
+  const wrap = h('span', { class: `brand-logo sz-${size}` + (opts.wide ? ' wide' : '') });
+  const showFallback = () => {
+    wrap.className = `brand-logo initials sz-${size}`;
+    wrap.replaceChildren(opts.kind === 'streaming' ? icon('play_circle') : h('span', { 'aria-hidden': 'true' }, initialsOf(label)));
+    wrap.removeAttribute('title');
+  };
+  const url = b && b.logo && b.logo.url; const domain = b && b.domain;
+  if (!brandState.enabled || !url || brandState.failed.has(domain)) { showFallback(); return wrap; }   // never request an image that already failed
+  const alt = parent ? `${b.name} logo (parent broadcaster of ${label})` : `${b.name} logo`;
+  const title = parent ? `${label} · ${b.name} broadcaster logo via Brandfetch` : `${b.name} · logo via Brandfetch`;
+  showFallback(); wrap.className = `brand-logo initials loading sz-${size}`; wrap.title = title;       // initials hold the space: no broken-image box can appear
+  const lazy = 'IntersectionObserver' in window;
+  const img = h('img', { ...(lazy ? { loading: 'lazy' } : {}), referrerpolicy: 'strict-origin-when-cross-origin', decoding: 'async', alt, src: url });   // loading/referrerpolicy must precede src
+  let done = false; let timer = null; let io = null;
+  const stop = () => { clearTimeout(timer); if (io) io.disconnect(); };
+  const fail = (reason) => { if (done) return; done = true; stop(); brandState.failed.set(domain, reason); img.remove(); showFallback(); };
+  const ok = () => { if (done) return; done = true; stop(); brandState.loaded.add(domain); wrap.className = `brand-logo sz-${size}` + (opts.wide ? ' wide' : ''); wrap.removeAttribute('title'); wrap.title = title; wrap.replaceChildren(img); img.classList.add('ready'); };
+  const arm = () => { if (!timer && !done) timer = setTimeout(() => fail('timed out'), LOGO_TIMEOUT_MS); };   // the clock starts when the logo is on screen, not at creation
+  img.addEventListener('load', () => (img.naturalWidth > 0 ? ok() : fail('empty image')), { once: true });
+  img.addEventListener('error', () => fail('blocked or unavailable'), { once: true });
+  if (lazy) { io = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) { arm(); io.disconnect(); } }); io.observe(wrap); } else { arm(); }
+  wrap.append(img);
+  if (img.complete && img.naturalWidth > 0) ok();
+  return wrap;
+}
+function BrandHealthCard() {
+  const st = brandStatus(); const list = Object.values(brandState.broadcasters);
+  const stateOf = (b) => (st.loaded.includes(b.domain) ? 'Loaded' : (st.failed.find((f) => f.domain === b.domain) ? `Fallback (${st.failed.find((f) => f.domain === b.domain).reason})` : (st.enabled ? 'Not requested yet' : 'Off')));
+  const msg = !st.enabled ? 'Logos are switched off: BRANDFETCH_ENABLED is not true, or the client ID is missing or invalid. Initials are shown instead.'
+    : st.failed.length ? `Brandfetch did not serve ${st.failed.length} of ${st.total} logos to this browser. Initials are shown for those. Brandfetch redirects requests it considers automated or unregistered, so check the client ID's allowed domains in the Brandfetch dashboard.`
+    : st.loaded.length ? `${st.loaded.length} of ${st.total} broadcaster logos loaded in this browser.` : 'No logo has been requested yet on this page.';
+  return h('article', { class: 'card' }, h('div', { class: 'toolbar', style: 'justify-content:space-between' }, h('h3', { style: 'margin:0' }, 'Broadcaster logos'), h('span', { class: `pill sev-${!st.enabled ? 'neutral' : st.failed.length ? 'warn' : st.loaded.length ? 'ok' : 'info'}` }, icon(!st.enabled ? 'block' : st.failed.length ? 'warning' : 'image'), !st.enabled ? 'Off' : st.failed.length ? 'Partly unavailable' : st.loaded.length ? 'Loading fine' : 'Idle')),
+    h('p', { class: 'pmsg' }, icon('info'), msg),
+    h('dl', { class: 'kv small' }, list.flatMap((b) => [h('dt', {}, b.name), h('dd', {}, stateOf(b))])),
+    h('p', { class: 'attr' }, `${st.attribution || 'Logos via Brandfetch.'} Parent-broadcaster logos; session-level check, not a server measurement.`));
+}
+/* A logo only when a broadcaster is known: used where initials would be noise (chart legends). */
+const LegendLogo = (name) => (brandState.enabled && brandState.channels[name] ? BrandLogo(name, { size: 'legend' }) : null);
+const WithLogo = (name, opts = {}) => h('span', { class: 'with-logo' }, BrandLogo(name, { size: 'filter', ...opts }), h('span', {}, name));
 function BroadcasterSelector(list, selected, onChange, label = 'Broadcaster') {
   return h('div', { class: 'chips', role: 'group', 'aria-label': label }, h('button', { class: 'chip' + (!selected ? ' on' : ''), 'aria-pressed': String(!selected), onclick: () => onChange('') }, 'All'),
-    list.map((b) => h('button', { class: 'chip brandchip' + (selected === b.id ? ' on' : ''), 'aria-pressed': String(selected === b.id), onclick: () => onChange(selected === b.id ? '' : b.id) }, BrandLogo(b, { size: 'sm' }), b.name)));
+    list.map((b) => h('button', { class: 'chip brandchip' + (selected === b.id ? ' on' : ''), 'aria-pressed': String(selected === b.id), onclick: () => onChange(selected === b.id ? '' : b.id) }, BrandLogo(b, { size: 'filter' }), b.name)));
 }
 
 /* ---------------- tooltip, toast, breadcrumbs, progress, error state ---------------- */
@@ -115,7 +164,7 @@ function ProgrammeCard(p, onOpen) {
   const src = safeUrl(p.image), channel = p.network || p.streaming_platform;
   return h('button', { class: 'poster', onclick: () => onOpen(p.programme_id) },
     h('div', { class: 'img' }, src ? h('img', { src, alt: `${p.programme_name} artwork`, loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' }) : icon('image_not_supported')),
-    h('div', { class: 'body' }, h('b', {}, p.programme_name), h('div', { class: 'net' }, channel ? WithLogo(channel, { kind: p.streaming_platform ? 'streaming' : 'tv' }) : h('small', {}, 'Channel not listed')),
+    h('div', { class: 'body' }, h('b', {}, p.programme_name), h('div', { class: 'net' }, channel ? WithLogo(channel, { size: 'table', kind: p.streaming_platform ? 'streaming' : 'tv' }) : h('small', {}, 'Channel not listed')),
       h('div', {}, (p.genres || []).slice(0, 3).map((g) => h('span', { class: 'badge' }, g)), p.programme_rating != null && h('span', { class: 'badge', title: 'TVmaze community rating, not viewing figures' }, `★ ${p.programme_rating}`))));
 }
 function NewsCard(it) {
@@ -223,6 +272,6 @@ function BroadcasterCard(b, onAnalytics, selected) {
     h('div', { class: 'actions' }, U.SourceBadge('TVmaze', 'Live API metadata'), h('button', { class: 'btn', 'aria-pressed': String(!!selected), onclick: () => onAnalytics(b), 'aria-label': `View analytics for ${b.name}` }, icon('analytics'), 'View analytics')));
 }
 
-Object.assign(U, { BroadcasterCard, Theme, ThemeToggle, ThemePreferences, setBrands, brandState, BrandLogo, WithLogo, BroadcasterSelector, Tooltip, Toast, Breadcrumbs, ProgressIndicator, ErrorState,
+Object.assign(U, { BroadcasterCard, Theme, ThemeToggle, ThemePreferences, setBrands, brandState, brandStatus, BrandHealthCard, BrandLogo, LegendLogo, WithLogo, BroadcasterSelector, Tooltip, Toast, Breadcrumbs, ProgressIndicator, ErrorState,
   Modal, Drawer, BottomSheet, Confirm, ProgrammeCard, NewsCard, Scatter, ChartCard, londonTime, londonDateTime, download, csvCell, safeUrl, Pagination: (...args) => U.Pager(...args) });
 })();

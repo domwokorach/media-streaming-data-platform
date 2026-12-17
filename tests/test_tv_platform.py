@@ -94,9 +94,9 @@ def test_brands_and_broadcaster_cards(tmp_path):
     c = TestClient(create_app(object(), svc))
     off = c.get("/api/v1/tv/brands").json()
     assert off["enabled"] is False and all(b["logo"] is None for b in off["broadcasters"])
-    svc.settings = dataclasses.replace(svc.settings, brandfetch_enabled=True, brandfetch_client_id="CID")
+    svc.settings = dataclasses.replace(svc.settings, brandfetch_enabled=True, brandfetch_client_id="1idTESTclientID0001")
     on = c.get("/api/v1/tv/brands").json()
-    assert on["broadcasters"][0]["logo"]["url"] == "https://cdn.brandfetch.io/bbc.co.uk?c=CID" and "trademarks" in on["attribution"]
+    assert on["broadcasters"][0]["logo"]["url"] == "https://cdn.brandfetch.io/bbc.co.uk?c=1idTESTclientID0001" and "trademarks" in on["attribution"]
     cards = c.get("/api/v1/analytics/broadcasters?start_date=2026-06-01&end_date=2026-07-31").json()["data"]["items"]
     assert [x["id"] for x in cards] == ["bbc", "itv", "channel4", "channel5", "sky"]
     assert all(x["audience_viewers"] is None and x["audience_share_pct"] is None for x in cards)

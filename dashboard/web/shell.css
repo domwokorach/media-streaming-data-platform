@@ -131,11 +131,22 @@ tbody tr:hover{background:var(--hover)}td.num,.num{font-variant-numeric:tabular-
   .table-wrap.stack td::before{content:attr(data-label);color:var(--text-2);text-align:left;flex:none}.table-wrap.stack td.wrap{min-width:0}
 }
 /* brand logos */
-.brand-logo{display:inline-grid;place-items:center;flex:none;border-radius:var(--r-md);overflow:hidden;background:#FFFFFF;border:1px solid var(--border);color:var(--primary-text);font-weight:700;font-size:12px}
+/* Broadcaster logos: a neutral white tile keeps official logos legible in dark mode. Never stretched, cropped or recoloured.
+   Size scale (desktop / tablet 768-1023 / mobile <=767): card 64/56/48 · rank 40/36/32 · table 32/28/24 · legend 24/24/20 · filter 24/24/20 */
+.brand-logo{--logo:40px;position:relative;display:inline-grid;place-items:center;flex:none;width:var(--logo);height:var(--logo);box-sizing:border-box;border-radius:var(--r-md);overflow:hidden;background:#FFFFFF;border:1px solid var(--border);color:var(--primary-text);font-weight:700;font-size:calc(var(--logo) * .32);line-height:1;padding:max(2px,calc(var(--logo) * .1))}
 .brand-logo img{width:100%;height:100%;object-fit:contain;display:block}
-.brand-logo.initials{background:var(--surface-2);color:var(--text)}
-.brand-logo.sz-sm{width:24px;height:24px;border-radius:var(--r-sm);padding:2px}.brand-logo.sz-md{width:40px;height:40px;padding:4px}.brand-logo.sz-lg{width:56px;height:56px;padding:6px;border-radius:var(--r-lg)}
-.brand-logo.wide{width:auto;min-width:40px;max-width:96px;padding:4px 6px}
+.brand-logo.loading img{position:absolute;inset:0;opacity:0;pointer-events:none}           /* loads invisibly; initials hold the space meanwhile */
+.brand-logo.initials{background:var(--surface-2);color:var(--text);padding:0}
+.brand-logo.initials .material-symbols-outlined{font-size:calc(var(--logo) * .6)}
+.brand-logo.loading{animation:logo-pulse 1.4s ease-in-out infinite}
+@keyframes logo-pulse{50%{opacity:.6}}
+.brand-logo.sz-card{--logo:64px;border-radius:var(--r-lg)}.brand-logo.sz-rank{--logo:40px}.brand-logo.sz-table{--logo:32px;border-radius:var(--r-sm)}
+.brand-logo.sz-legend{--logo:24px;border-radius:var(--r-sm)}.brand-logo.sz-filter{--logo:24px;border-radius:var(--r-sm)}
+@media(max-width:1023px){.brand-logo.sz-card{--logo:56px}.brand-logo.sz-rank{--logo:36px}.brand-logo.sz-table{--logo:28px}}
+@media(max-width:767px){.brand-logo.sz-card{--logo:48px}.brand-logo.sz-rank{--logo:32px}.brand-logo.sz-table{--logo:24px}.brand-logo.sz-legend,.brand-logo.sz-filter{--logo:20px}}
+.brand-logo.wide{width:auto;min-width:var(--logo);max-width:calc(var(--logo) * 2.4)}
+.legend .brand-logo{vertical-align:middle;margin-right:4px}.legend .row-logo{display:inline-flex;gap:6px;align-items:center}
+@media(prefers-reduced-motion:reduce){.brand-logo.loading{animation:none}}
 .with-logo{display:inline-flex;gap:var(--s2);align-items:center;vertical-align:middle}
 /* broadcaster + channel cards */
 .bcard{display:flex;flex-direction:column;gap:var(--s3)}.bcard .top{display:flex;gap:var(--s3);align-items:center}.bcard .top h3{margin:0;font-size:var(--fs-lg)}.bcard .top small{color:var(--text-2)}
