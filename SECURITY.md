@@ -62,7 +62,7 @@ Please include the affected component, version or commit, reproduction steps and
 | Rate limiting | Per-client sliding window (120/min), writes 10/min, 10 failed auth/min. Per-instance on serverless; add a shared limiter (e.g. Cloud Armor) for strict guarantees | rate-limit tests |
 | Input validation | Typed/bounded query parameters (422 on bad input); parameterised SQL with escaped `LIKE`; Pydantic validation of upstream data | injection/validation tests |
 | Output safety | Summaries stored as plain text; SPA never uses `innerHTML`; image/link URLs must be `https` | `test_dashboard_never_injects_raw_html` |
-| Headers | CSP, `nosniff`, `X-Frame-Options: DENY`, HSTS, `Referrer-Policy: no-referrer`, request id | header test |
+| Headers | CSP, `nosniff`, `X-Frame-Options: DENY`, HSTS, `Referrer-Policy: strict-origin-when-cross-origin` (origin only; needed by the logo CDN, external article links use `rel=noreferrer`), request id | header test |
 | CORS | Same-origin by default; explicit allow-list via `CORS_ORIGINS` | CORS test |
 | Logging | Structured JSON; secret-looking values redacted; logs readable only by admin | log redaction test |
 | Secrets | `.env` ignored; `.env.example` has empty placeholders; Terraform creates secret containers only; pattern scan in tests | `test_no_credentials_committed` |
@@ -83,6 +83,17 @@ identity or audit trail); TVmaze content is third-party and is escaped/validated
 | Heavy jobs | Source refreshes and backfill are operator-only, bounded (31 days per call, 10 MB CSV) and rate limited |
 | Supply chain | ONS boundary file is a pinned static asset with attribution; Netflix/ONS downloads are HTTPS-only |
 | Demo gating | `?demo=true` returns 403 unless `DEMO_MODE_ENABLED=true` |
+
+### Dashboard UI and news
+
+| Control | Implementation |
+| --- | --- |
+| No HTML injection | No `innerHTML`/`eval` anywhere in `dashboard/web` (tested); all content set via `textContent`; CSP `script-src 'self'` |
+| News feeds | Parsed with DTD/entity rejection and a 2 MB cap, markup stripped, links must be https on the publisher's own host, thumbnails never rendered, `rel="noopener noreferrer"`, cached with stale fallback |
+| Logo CDN | `cdn.brandfetch.io` is in `img-src` only when `BRANDFETCH_ENABLED=true`; Brandfetch needs the request origin, so `Referrer-Policy` is `strict-origin-when-cross-origin` (origin only, never path/query). The client ID is public by design; an API key must never be added |
+| Admin data | `/platform/infrastructure` (admin) reports configuration as booleans only; `/platform/deployments` needs operator. The UI hides these links without a key, but the server is the control |
+| API key in the browser | Kept in `sessionStorage` for the tab only (cleared on close), sent as `X-API-Key`; use it only on devices you trust |
+| Exports | CSV cells starting with `=`, `+`, `-`, `@` are neutralised against spreadsheet formula injection |
 
 ## Credential management
 

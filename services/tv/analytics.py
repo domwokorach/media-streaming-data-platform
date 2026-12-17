@@ -173,6 +173,33 @@ class Analytics:
                 "updated_at": updated, "tooltip": note or label,
                 "display": "N/A" if not has else None}
 
+    def operational_cards(self, q: Q, rng: Range) -> list[dict]:
+        """UK population (ONS), population reach (only for a matching nation + age band) and platform telemetry."""
+        pop_rows = self.ext.population(NATIONS[q.region][0] if q.region in NATIONS else UK[0])
+        total = next((r for r in pop_rows if r["age_group"] == "all"), None)
+        name = NATIONS[q.region][1] if q.region in NATIONS else UK[1]
+        reach = None
+        note = self.reach_note(q)
+        if note.get("available"):
+            reach = next((i for i in note["items"] if i["region"].lower() == name.lower() and i["age_group"] == (q.age_group or "all")), None)
+        req, runs = self.svc.store.request_stats(), self.svc.store.run_stats()
+        return [
+            self.metric("uk_population", f"{name} population", "public", total["value"] if total else None, None, "people", [],
+                        "Office for National Statistics", CLS_POP, total["fetched_at"] if total else None,
+                        (f"ONS mid-year estimate for {total['year']}; shown for its own reference year only" if total
+                         else "ONS population not loaded yet (run the population refresh)"), total is not None, False),
+            self.metric("population_reach", "Audience population reach", "donut_large", reach["reach_pct"] if reach else None, None, "%", [],
+                        reach["source"] if reach else "none", CLS_OFFICIAL if reach else CLS_NA, None,
+                        "Measured reach divided by the ONS population for the SAME nation and age band. N/A when no compatible measured reach exists; never estimated.",
+                        reach is not None, False),
+            self.metric("api_availability", "API availability", "cloud_done", req["availability"], None, "%", [],
+                        "Platform telemetry (TVmaze requests)", CLS_META, req["last_request_at"],
+                        "Share of recent upstream TVmaze requests that succeeded", req["availability"] is not None, False),
+            self.metric("ingestion_success", "Ingestion success rate", "task_alt", runs["success_rate"], None, "%", [],
+                        "Platform telemetry (ingestion runs)", CLS_META, None, "Share of recent ingestion runs that completed successfully",
+                        runs["success_rate"] is not None, False),
+        ]
+
     def overview(self, q: Q) -> dict:
         rng, prev = self.frame(q)
         t, pt = self.ext.totals(rng), self.ext.totals(prev)
@@ -233,6 +260,7 @@ class Analytics:
             self.metric("freshness", "Data freshness", "update", fresh["age_seconds"], None, "seconds", [], "TVmaze",
                         CLS_META, fresh["last_successful_sync"], "Seconds since the last successful sync",
                         fresh["age_seconds"] is not None, False),
+            *self.operational_cards(q, rng),
         ]
         extra = {"scheduled_hours": round(t["minutes"] / 60, 1), "previous_scheduled_hours": round(pt["minutes"] / 60, 1),
                  "coverage": self.ext.date_coverage(), "genres": self.ext.genre_counts_range(rng)[:10],
@@ -366,21 +394,19 @@ class Analytics:
         return res
 
     # -- channels / platforms ----------------------------------------------------------------------
-    # Broadcaster-level domains for Brandfetch logos. A domain logo is the broadcaster's brand, NOT the individual
-    # channel's (BBC One, ITV2 ...), so only exact brand-prefix matches get one and the UI says so.
-    LOGO_DOMAINS = (("bbc", "bbc.co.uk"), ("itv", "itv.com"), ("channel 4", "channel4.com"), ("e4", "channel4.com"),
-                    ("more4", "channel4.com"), ("film4", "channel4.com"), ("channel 5", "channel5.com"), ("sky", "sky.com"))
-
     def logo_for(self, name: str) -> dict | None:
-        st = self.svc.settings
-        if not (st.brandfetch_enabled and st.brandfetch_client_id):
-            return None
-        low = name.lower().strip()
-        for prefix, domain in self.LOGO_DOMAINS:
-            if low == prefix or low.startswith(prefix + " ") or (prefix in ("bbc", "itv", "sky") and low.startswith(prefix)):
-                return {"url": f"{st.brandfetch_api_url}/{domain}?c={st.brandfetch_client_id}", "domain": domain,
-                        "scope": "broadcaster", "source": "Brandfetch"}
-        return None
+        from . import platform
+        b = platform.broadcaster_for(name)
+        return platform.logo(self.svc.settings, b["domain"]) if b else None
+
+    def broadcasters(self, q: Q) -> dict:
+        from . import platform
+        rng, prev = self.frame(q)
+        cards = platform.broadcaster_cards(self.svc, q, rng, prev, self)
+        return self.envelope(q, rng, prev, {"items": cards, "audience_available": False,
+                                            "note": "Broadcaster figures group the discovered channels; audience figures are N/A "
+                                                    "unless a real measurement source supplies them."},
+                             [self.schedule_prov(rng)])
 
     def channels(self, q: Q, kind="tv", search=None, sort="broadcasts") -> dict:
         rng, prev = self.frame(q)

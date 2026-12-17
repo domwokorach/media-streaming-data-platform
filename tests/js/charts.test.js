@@ -4,10 +4,11 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('assert');
 const web = path.join(__dirname, '..', '..', 'dashboard', 'web');
-const dom = new JSDOM('<body><div id="tip" hidden></div></body>', { runScripts: 'outside-only', pretendToBeVisual: true });
+const dom = new JSDOM('<body><div id="tip" hidden></div><div id="toasts"></div></body>', { runScripts: 'outside-only', pretendToBeVisual: true, url: 'http://localhost/' });
 const w = dom.window;
-w.matchMedia = () => ({ matches: false });
+w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
 w.eval(fs.readFileSync(path.join(web, 'components.js'), 'utf8'));
+w.eval(fs.readFileSync(path.join(web, 'ui-extra.js'), 'utf8'));
 const U = w.UI;
 const count = (el, sel) => el.querySelectorAll(sel).length;
 
@@ -61,4 +62,67 @@ assert(U.ExportButton((f) => `/x?format=${f}`).querySelectorAll('a').length === 
 // no markup injection
 const evil = U.DataTable([{ h: 'X', k: 'x' }], [{ x: '<img src=x onerror=alert(1)>' }]);
 assert(count(evil, 'img') === 0, 'text is not parsed as HTML');
+
+// ---- extended components (Brief 3) ----
+// BrandLogo: opt-in, lazy, sized (no layout shift), descriptive alt, falls back to initials on error, never recoloured
+U.setBrands({ enabled: false, broadcasters: [{ id: 'bbc', name: 'BBC', domain: 'bbc.co.uk', logo: null }], channels: { 'BBC One': 'bbc' } });
+assert(U.BrandLogo('BBC One').classList.contains('initials') && U.BrandLogo('BBC One').textContent === 'BO', 'disabled -> initials');
+U.setBrands({ enabled: true, attribution: 'Logos via Brandfetch', broadcasters: [{ id: 'bbc', name: 'BBC', domain: 'bbc.co.uk', logo: { url: 'https://cdn.brandfetch.io/bbc.co.uk?c=CID' } }], channels: { 'BBC One': 'bbc' } });
+const bl = U.BrandLogo('BBC One', { size: 'lg' }), im = bl.querySelector('img');
+assert(im && im.getAttribute('loading') === 'lazy' && im.getAttribute('alt') === 'BBC logo' && im.getAttribute('width') === '56' && im.getAttribute('decoding') === 'async', 'logo attrs');
+assert(!im.getAttribute('src').includes('track') && im.getAttribute('src') === 'https://cdn.brandfetch.io/bbc.co.uk?c=CID', 'no extra tracking parameters');
+im.dispatchEvent(new w.Event('error'));
+assert(bl.classList.contains('initials') && bl.getAttribute('aria-label') === 'BBC (logo unavailable)', 'broken logo -> accessible fallback');
+assert(U.BrandLogo('Dave').classList.contains('initials') && U.BrandLogo('Dave').textContent === 'DAV', 'unmatched channel keeps initials (no guessing)');
+assert(U.BrandLogo('Netflix', { kind: 'streaming' }).querySelector('.material-symbols-outlined'), 'streaming fallback icon');
+const sel = U.BroadcasterSelector([{ id: 'bbc', name: 'BBC' }, { id: 'itv', name: 'ITV' }], 'bbc', () => {});
+assert(sel.querySelectorAll('button[aria-pressed="true"]').length === 1 && sel.getAttribute('role') === 'group', 'accessible broadcaster selection');
+
+// ChartCard: header, accessible summary, zoom/pan, export menu, theme-neutral
+const labs = Array.from({ length: 20 }, (_, i) => 'd' + i), cc = U.ChartCard({ title: 'Trend', subtitle: 'sub', labels: labs, series: [{ name: 'S', values: labs.map((_, i) => i) }], zoomable: true,
+  build: (l, sr) => U.SeriesChart({ type: 'line', labels: l, series: sr, label: 'T' }) });
+assert(cc.querySelector('p.sr').textContent.includes('20 periods from d0 to d19') && cc.querySelectorAll('.chart-tools button').length === 6, 'summary + 5 zoom tools + export');
+cc.querySelector('[aria-label="Zoom in"]').click();
+assert(cc.querySelector('p.sr').textContent.includes('10 periods'), 'zoom in halves the window');
+cc.querySelector('[aria-label="Pan later"]').click();
+assert(!cc.querySelector('[aria-label="Pan later"]').disabled || cc.querySelector('p.sr').textContent.includes('d19'), 'pan later');
+cc.querySelector('[aria-label="Reset zoom"]').click();
+assert(cc.querySelector('p.sr').textContent.includes('20 periods'), 'reset');
+assert(cc.querySelectorAll('.menu-pop button').length === 3 && cc.querySelector('.menu-pop').hidden, 'export menu SVG/PNG/CSV, closed by default');
+assert(U.ChartCard({ title: 'E', labels: ['a'], series: [{ name: 's', values: [1] }], zoomable: true, build: (l, sr) => U.SeriesChart({ type: 'bar', labels: l, series: sr }) }).querySelectorAll('.chart-tools button').length === 1, 'short series: export only');
+assert(U.csvCell('=1+1') === "'=1+1" && U.csvCell('a,b') === '"a,b"', 'csv export neutralises formulas');
+
+// Scatter: axes start at zero, accessible points, empty state
+const sc = U.Scatter({ points: [{ x: 4, y: 10, label: 'A' }, { x: 8, y: 20, label: 'B' }], xLabel: 'Programmes', yLabel: 'Broadcasts' });
+assert(sc.querySelectorAll('circle[tabindex="0"]').length === 2 && sc.querySelector('circle').getAttribute('aria-label').includes('Programmes 4'), 'scatter points focusable + labelled');
+assert(U.Scatter({ points: [], xLabel: 'x', yLabel: 'y' }).textContent.includes('No data'), 'scatter empty');
+
+// overlays: Modal traps focus, labels itself, restores focus; BottomSheet/Drawer share behaviour; Esc closes
+const opener = w.document.createElement('button'); w.document.body.append(opener); opener.focus();
+const md = U.Modal({ title: 'Hello', content: w.document.createElement('div') });
+assert(md.root.getAttribute('role') === 'dialog' && md.root.getAttribute('aria-modal') === 'true' && md.root.getAttribute('aria-labelledby'), 'modal semantics');
+assert(w.document.activeElement.getAttribute('aria-label') === 'Close', 'focus moves into modal');
+w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+assert(!w.document.body.contains(md.root) && w.document.activeElement === opener, 'Esc closes and restores focus');
+assert(U.BottomSheet({ title: 'F', content: w.document.createElement('div') }).root.classList.contains('sheet'), 'bottom sheet');
+w.document.querySelector('.sheet [aria-label="Close"]').click(); assert(!w.document.querySelector('.sheet'), 'sheet closes');
+let confirmed = 0; U.Confirm({ title: 'Sure?', message: 'm', onConfirm: () => confirmed++ }); w.document.querySelector('.modal .btn.primary').click(); assert(confirmed === 1, 'confirm dialog');
+
+// toast, error state, progress, breadcrumbs, news card
+assert(U.Toast('boom', 'err').getAttribute('role') === 'alert' && U.Toast('ok', 'ok').getAttribute('role') === 'status', 'toast roles');
+assert(U.ErrorState({ message: 'x', retry: () => {} }).getAttribute('role') === 'alert' && U.ErrorState({ message: 'x', retry: () => {} }).querySelector('button'), 'error state');
+const pr = U.ProgressIndicator(25, 100, 'Reach'); assert(pr.querySelector('[role=progressbar]').getAttribute('aria-valuenow') === '25', 'progress semantics');
+assert(U.Breadcrumbs([{ label: 'A' }, { label: 'B' }]).querySelector('[aria-current=page]').textContent === 'B', 'breadcrumbs');
+const nc = U.NewsCard({ publisher_id: 'bbc', publisher: 'BBC News', headline: '<img src=x onerror=alert(1)>', description: 'd', url: 'https://www.bbc.co.uk/news/a', category: 'UK', published_at: '2026-12-16T10:00:00Z' });
+assert(nc.querySelectorAll('h3 img, p img').length === 0 && nc.querySelector('a').getAttribute('rel') === 'noopener noreferrer' && nc.querySelector('a').getAttribute('target') === '_blank', 'news card: text only, safe external links');
+assert(nc.querySelector('time').getAttribute('datetime') === '2026-12-16T10:00:00Z', 'news card: machine-readable time');
+const pc = U.ProgrammeCard({ programme_id: 1, programme_name: 'Show', network: 'BBC One', genres: ['Drama'], programme_rating: 8, image: 'http://insecure/x.jpg' }, () => {});
+assert(pc.querySelectorAll('img[alt$="artwork"]').length === 0, 'programme card rejects non-https images');
+const bc = U.BroadcasterCard({ id: 'bbc', name: 'BBC', domain: 'bbc.co.uk', channels: ['BBC One'], channel_count: 1, programmes: 3, broadcasts: 9, scheduled_hours: 4.5, sparkline: [1, 2, 3], change_pct: 10, audience_note: 'n' }, () => {});
+assert(bc.textContent.includes('N/A') && bc.querySelector('button').getAttribute('aria-label') === 'View analytics for BBC', 'broadcaster card: audience N/A + action');
+assert(bc.querySelector('.chan-list').textContent.includes('BBC One') && !/\[object/.test(bc.textContent), 'broadcaster card lists channel names, not [object ...]');
+assert(!/\[object/.test(U.BroadcasterCard({ id: 'x', name: 'X', domain: 'x.com', channels: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], channel_count: 8, programmes: 1, broadcasts: 1, scheduled_hours: 1, sparkline: [], change_pct: null, audience_note: 'n' }, () => {}).textContent), 'broadcaster card with overflow tag');
+// theme
+w.localStorage.setItem('theme-mode', 'dark'); U.Theme.apply(); assert(w.document.documentElement.dataset.theme === 'dark' && w.document.documentElement.dataset.themeMode === 'dark', 'theme dark');
+w.localStorage.setItem('theme-mode', 'light'); U.Theme.apply(); assert(w.document.documentElement.dataset.theme === 'light', 'theme light');
 console.log('charts.test.js: all assertions passed');

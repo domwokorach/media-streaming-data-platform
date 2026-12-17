@@ -154,6 +154,12 @@ class Ext:
                          " AND COALESCE(e.network, e.streaming_platform) IS NOT NULL GROUP BY 1 "
                          "ORDER BY broadcasts DESC, channel", p)
 
+    def distinct_programmes(self, rng: Range, channel_names: list[str]) -> int:
+        w, p = self._cond(rng)
+        marks = ",".join("?" for _ in channel_names)
+        return self._run("SELECT COUNT(DISTINCT e.programme_id) AS n FROM tv_episodes e WHERE " + w +  # nosec B608
+                         f" AND COALESCE(e.network, e.streaming_platform) IN ({marks})", [*p, *channel_names])[0]["n"]
+
     def hour_profile(self, rng: Range, channel_name=None, kind=None) -> list[dict]:
         w, p = self._cond(rng, channel_name, kind)
         return self._run("SELECT CAST(substr(e.broadcast_time,1,2) AS INTEGER) AS hour, COUNT(*) AS broadcasts "  # nosec B608

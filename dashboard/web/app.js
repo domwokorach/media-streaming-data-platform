@@ -3,14 +3,7 @@
 'use strict';
 const U = window.UI;
 const { h, icon, fmt, compact } = U;
-const SECTIONS = [
-  ['overview', 'Platform Overview', 'dashboard'], ['channels', 'TV Channels', 'live_tv'], ['weekly', 'Weekly Analytics', 'view_week'],
-  ['monthly', 'Monthly Analytics', 'calendar_view_month'], ['yearly', 'Yearly Analytics', 'insights'],
-  ['population', 'UK Population & Audience', 'public'], ['uk-tv', 'UK Television', 'tv'], ['streaming', 'Streaming Platforms', 'play_circle'],
-  ['schedule', 'TV Schedule', 'calendar_month'], ['catalogue', 'Programme Catalogue', 'video_library'],
-  ['audience', 'Audience Analytics', 'monitoring'], ['ingestion', 'Data Ingestion', 'cloud_sync'], ['monitoring', 'API Monitoring', 'speed'],
-  ['quality', 'Data Quality', 'fact_check'], ['health', 'System Health', 'health_and_safety'],
-];
+let shell = null;
 const REFRESH_SECONDS = 60;
 const $ = (s, r = document) => r.querySelector(s);
 const state = { filters: {}, countdown: REFRESH_SECONDS, token: 0, status: null };
@@ -18,17 +11,17 @@ const RATING_NOTE = 'Programme ratings are TVmaze community scores (0–10). The
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /* ---------- global filters (persisted) ---------- */
-const F = Object.assign({ preset: 'last_30_days', start: '', end: '', granularity: 'day', compare: true, demo: false },
+const F = Object.assign({ preset: 'last_30_days', start: '', end: '', granularity: 'day', compare: true, demo: false, channel: '', region: '' },
   (() => { try { return JSON.parse(localStorage.getItem('filters') || '{}'); } catch { return {}; } })());
 const saveF = () => localStorage.setItem('filters', JSON.stringify(F));
 const qs = (o) => { const p = new URLSearchParams(); for (const [k, v] of Object.entries(o)) if (v !== '' && v != null) p.set(k, v); const s = p.toString(); return s ? '?' + s : ''; };
 const fq = (extra) => qs({ preset: F.start && F.end ? 'custom' : F.preset, start_date: F.preset === 'custom' ? F.start : '', end_date: F.preset === 'custom' ? F.end : '',
-  granularity: F.granularity, compare: F.compare, demo: F.demo ? 'true' : '', ...extra });
+  granularity: F.granularity, compare: F.compare, demo: F.demo ? 'true' : '', channel_id: F.channel, region: F.region, ...extra });
 
 /* ---------- helpers ---------- */
 const safeUrl = (u) => (typeof u === 'string' && /^https:\/\//.test(u) ? u : null);
 function ago(sec) { if (sec == null) return 'never'; if (sec < 90) return `${sec}s ago`; if (sec < 5400) return `${Math.round(sec / 60)} min ago`; return `${Math.round(sec / 3600)} h ago`; }
-function toast(msg, ok) { const t = h('div', { class: 'toast' + (ok ? ' ok' : ''), role: 'alert' }, msg); $('#toasts').append(t); setTimeout(() => t.remove(), 6000); }
+function toast(msg, ok) { U.Toast(msg, ok ? 'ok' : 'err'); }
 async function api(path, opts) {
   const res = await fetch('/api/v1' + path, { headers: { Accept: 'application/json', ...(opts && opts.headers) }, ...opts });
   if (!res.ok) {
@@ -41,7 +34,12 @@ async function api(path, opts) {
 const skeleton = (n) => U.LoadingSkeleton(n);
 const empty = (m, i) => U.EmptyState(m, i);
 const note = (t, c) => U.Notice(t, c);
-const panel = (title, body, sub) => h('div', { class: 'card' }, h('h3', {}, title), sub && h('small', { style: 'color:var(--mute)' }, sub), body);
+const isChart = (b) => b && b.nodeType === 1 && (b.__opts || b.querySelector('svg.chart, svg.map, svg.donut, .hbar, svg'));
+function panel(title, body, sub) {
+  if (body && body.__opts) { const o = body.__opts; return U.ChartCard({ title, subtitle: sub, labels: o.labels, series: o.series, zoomable: true, build: (l, sr) => U.SeriesChart({ ...o, labels: l, series: sr }) }); }
+  if (isChart(body)) return U.ChartCard({ title, subtitle: sub, node: body, csv: body.__csv });
+  return h('div', { class: 'card' }, h('h3', {}, title), sub && h('small', { style: 'color:var(--mute)' }, sub), body);
+}
 const table = (cols, rows, e) => U.DataTable(cols, rows, e);
 const pager = (t, l, o, go) => U.Pager(t, l, o, go);
 const metric = (label, value, ic, sub) => h('div', { class: 'card metric' }, h('div', { class: 'label' }, icon(ic), label), h('b', {}, value), sub && h('small', {}, sub));
@@ -63,14 +61,13 @@ function audienceNote(d) {
 
 /* ---------- programme dialog ---------- */
 async function openProgramme(id) {
-  const m = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Programme detail' }, h('div', { class: 'box' }, skeleton(2)));
-  const close = () => { m.remove(); document.removeEventListener('keydown', esc); };
-  const esc = (e) => { if (e.key === 'Escape') close(); };
-  m.addEventListener('click', (e) => { if (e.target === m) close(); }); document.addEventListener('keydown', esc); document.body.append(m);
+  const body = h('div', {}, skeleton(2));
+  const dlg = U.Modal({ title: 'Programme details', content: body });
   try {
     const p = await api(`/tv/programmes/${id}`); const src = safeUrl(p.image); const link = safeUrl(p.source_url);
-    $('.box', m).replaceChildren(
-      h('div', { style: 'display:flex;justify-content:space-between;gap:8px' }, h('h2', { style: 'margin:0' }, p.programme_name), h('button', { class: 'icon-btn', 'aria-label': 'Close', onclick: close }, icon('close'))),
+    dlg.root.querySelector('h2').textContent = p.programme_name;
+    body.replaceChildren(
+      (p.network || p.streaming_platform) && h('p', { style: 'margin:0 0 8px' }, U.WithLogo(p.network || p.streaming_platform, { kind: p.streaming_platform ? 'streaming' : 'tv' })),
       h('div', { class: 'detail', style: 'margin-top:12px' }, src ? h('img', { src, alt: `${p.programme_name} artwork`, referrerpolicy: 'no-referrer' }) : h('div', {}),
         h('div', {}, h('p', {}, p.description || 'No description supplied by the source.'), h('dl', { class: 'kv' },
           ...[['Network', p.network], ['Streaming platform', p.streaming_platform], ['Country', p.country], ['Language', p.language], ['Status', p.programme_status], ['Genres', (p.genres || []).join(', ') || null], ['Runtime', p.runtime && `${p.runtime} min`], ['Rating (community)', p.programme_rating], ['Premiered', p.premiered], ['Last updated (UTC)', p.last_updated]].flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v ?? 'N/A')])),
@@ -80,15 +77,9 @@ async function openProgramme(id) {
       h('h3', { style: 'margin-top:14px' }, `Scheduled broadcasts (${p.scheduled_episodes.length})`),
       table([{ h: 'Date', k: 'broadcast_date' }, { h: 'Time', k: 'broadcast_time' }, { h: 'Channel', k: 'channel' }, { h: 'Episode', f: (r) => r.episode_title || 'N/A' }], p.scheduled_episodes, 'No scheduled broadcasts stored'),
       p.detail_source !== 'live' && note(`Live detail source: ${p.detail_source}. Episode/cast sections may be incomplete.`));
-  } catch (e) { $('.box', m).replaceChildren(empty('Programme could not be loaded'), h('button', { class: 'btn', onclick: close }, 'Close')); toast(e.message); }
+  } catch (e) { body.replaceChildren(U.ErrorState({ title: 'Programme could not be loaded', message: e.message })); }
 }
-function poster(p) {
-  const src = safeUrl(p.image);
-  return h('button', { class: 'poster', onclick: () => openProgramme(p.programme_id) },
-    h('div', { class: 'img' }, src ? h('img', { src, alt: `${p.programme_name} artwork`, loading: 'lazy', referrerpolicy: 'no-referrer' }) : icon('image_not_supported')),
-    h('div', { class: 'body' }, h('b', {}, p.programme_name), h('small', {}, p.network || p.streaming_platform || 'Channel not listed'),
-      h('div', {}, (p.genres || []).slice(0, 3).map((g) => h('span', { class: 'badge' }, g)), p.programme_rating != null && h('span', { class: 'badge', title: 'TVmaze community rating, not viewing figures' }, `★ ${p.programme_rating}`))));
-}
+const poster = (p) => U.ProgrammeCard(p, openProgramme);
 const link = (r) => h('a', { href: '#', onclick: (e) => { e.preventDefault(); openProgramme(r.programme_id); } }, r.programme_name || r.name || 'N/A');
 
 /* ---------- views ---------- */
@@ -105,8 +96,15 @@ views.overview = async (root) => {
   const res = await api('/analytics/overview' + fq());
   const d = res.data, trend = await api('/analytics/trends' + fq());
   const ch = await api('/analytics/channels' + fq({ limit: 8 }));
-  const cards = d.cards.map((m) => U.MetricCard(m, F.compare));
-  root.replaceChildren(...envelopeNotes(res), h('div', { class: 'cards' }, cards),
+  const PRIMARY = ['total_viewers', 'avg_daily_viewers', 'peak_viewers', 'uk_population', 'population_reach', 'tv_channels', 'platforms', 'broadcasts', 'viewing_hours', 'freshness', 'api_availability', 'ingestion_success'];
+  const byId = Object.fromEntries(d.cards.map((m) => [m.id, m]));
+  const cards = PRIMARY.filter((id) => byId[id]).map((id) => U.MetricCard(byId[id], F.compare));
+  const more = d.cards.filter((m) => !PRIMARY.includes(m.id)).map((m) => U.MetricCard(m, F.compare));
+  root.replaceChildren(h('div', { class: 'page-head' }, h('div', {}, h('h2', {}, 'UK television and streaming overview'),
+    h('p', {}, 'Schedules, channels and population from real sources. Audience measurements appear only when a measurement source supplies them; otherwise they show N/A.')),
+    h('div', { class: 'toolbar' }, h('button', { class: 'btn', onclick: () => render() }, icon('refresh'), 'Refresh'), exportBtn('trends'))),
+    ...envelopeNotes(res), h('div', { class: 'cards' }, cards),
+    more.length ? h('details', { class: 'more-metrics' }, h('summary', {}, `Additional metrics (${more.length})`), h('div', { class: 'cards', style: 'margin-top:12px' }, more)) : null,
     note(RATING_NOTE, 'info'), audienceNote({ audience_available: d.cards.some((c) => c.id === 'avg_daily_viewers' && c.available) }),
     h('div', { class: 'grid2', style: 'margin-top:16px' },
       panel('Scheduled broadcasts over time', U.SeriesChart({ type: 'area', labels: trend.data.points.map((p) => p.bucket), series: [{ name: 'Broadcasts', values: trend.data.points.map((p) => p.value) }], label: 'Broadcast trend' }), `By ${F.granularity}`),
@@ -118,29 +116,36 @@ views.overview = async (root) => {
 };
 
 views.channels = async (root) => {
-  const f = (state.filters.ch ||= { search: '', sort: 'broadcasts', selected: [], offset: 0 });
-  const res = await api('/analytics/channels' + fq({ search: f.search, sort: f.sort, limit: 12, offset: f.offset }));
-  const all = await api('/analytics/channels' + fq({ limit: 500 }));
+  const f = (state.filters.ch ||= { search: '', sort: 'broadcasts', selected: [], offset: 0, broadcaster: '' });
+  const [res0, all, bc] = await Promise.all([api('/analytics/channels' + fq({ search: f.search, sort: f.sort, limit: 12, offset: f.offset })), api('/analytics/channels' + fq({ limit: 500 })), api('/analytics/broadcasters' + fq())]);
+  // Broadcaster filter: group membership comes from the server's brand map (one source of truth).
+  const inGroup = (c) => !f.broadcaster || U.brandState.channels[c.name] === f.broadcaster;
+  let res = res0;
+  if (f.broadcaster) { const fl = all.data.items.filter((c) => inGroup(c) && (!f.search || c.name.toLowerCase().includes(f.search.toLowerCase()))); res = { ...res0, data: { ...res0.data, items: fl.slice(f.offset, f.offset + 12), total: fl.length } }; }
   const redo = () => render();
   const sel = f.selected;
   const sort = h('select', { 'aria-label': 'Sort channels' }, [['broadcasts', 'Scheduled broadcasts'], ['programmes', 'Programmes'], ['name', 'Name'], ['audience', 'Audience']].map(([v, l]) => h('option', { value: v }, l)));
   sort.value = f.sort; sort.addEventListener('change', () => { f.sort = sort.value; f.offset = 0; redo(); });
-  const parts = [...envelopeNotes(res), U.FilterPanel(U.SearchInput(f.search, 'Search channels', (v) => { f.search = v; f.offset = 0; redo(); }), h('label', { class: 'fgroup' }, icon('sort'), sort), exportBtn('channels')),
+  const bcards = h('div', { class: 'chgrid' }, bc.data.items.map((b) => U.BroadcasterCard(b, (x) => { f.broadcaster = f.broadcaster === x.id ? '' : x.id; f.offset = 0; redo(); }, f.broadcaster === b.id)));
+  const scatter = panel('Programmes vs scheduled broadcasts (per channel)', U.Scatter({ points: all.data.items.map((c) => ({ x: c.programmes, y: c.broadcasts, label: c.name })), xLabel: 'Programmes', yLabel: 'Scheduled broadcasts', label: 'Channels' }), 'Schedule relationship: how many broadcasts each distinct programme gets. Not an audience measure.');
+  const parts = [h('h2', { style: 'margin-top:0' }, 'Broadcasters'), bcards, bc.data.note && h('small', { style: 'color:var(--mute)' }, bc.data.note), U.brandState.enabled && h('small', { class: 'attr' }, U.brandState.attribution + ' ' + (U.brandState.scope_note || '')),
+    h('h2', {}, 'Channels'), U.BroadcasterSelector(bc.data.items, f.broadcaster, (v) => { f.broadcaster = v; f.offset = 0; redo(); }, 'Filter channels by broadcaster'),
+    ...envelopeNotes(res), U.FilterPanel(U.SearchInput(f.search, 'Search channels', (v) => { f.search = v; f.offset = 0; redo(); }), h('label', { class: 'fgroup' }, icon('sort'), sort), exportBtn('channels')),
     res.data.logo_note && h('small', { style: 'color:var(--mute)' }, res.data.logo_note),
     note(`Channels are discovered from the schedule (${all.data.total} found). Names are never taken from a fixed list.`, 'info'),
     audienceNote(res.data),
-    U.ChannelSelector(all.data.items.slice(0, 40), sel, (next) => { f.selected = next; redo(); }),
+    U.ChannelSelector(all.data.items.filter(inGroup).slice(0, 40), sel, (next) => { f.selected = next; redo(); }),
   ];
   if (sel.length >= 2) {
     const details = await Promise.all(sel.map((id) => api(`/analytics/channels/${id}` + fq({ granularity: 'day' })).catch(() => null)));
     const ok = details.filter(Boolean);
     const dates = [...new Set(ok.flatMap((d) => d.data.daily.map((x) => x.date)))].sort();
     parts.push(panel('Channel comparison — scheduled broadcasts per day', U.SeriesChart({ type: 'line', labels: dates, series: ok.map((d) => ({ name: d.data.channel.name, values: dates.map((dt) => (d.data.daily.find((x) => x.date === dt) || {}).broadcasts ?? 0) })), label: 'Channel comparison' })),
-      table([{ h: 'Channel', k: 'name' }, { h: 'Broadcasts', f: (r) => fmt(r.broadcasts) }, { h: 'Programmes', f: (r) => fmt(r.programmes) }, { h: 'Scheduled hours', f: (r) => fmt(r.scheduled_hours, 1) }, { h: 'Audience share', f: (r) => (r.audience_share_pct == null ? 'N/A' : r.audience_share_pct + '%') }], ok.map((d) => d.data.channel)));
+      table([{ h: 'Channel', f: (r) => U.WithLogo(r.name, { kind: r.kind }) }, { h: 'Broadcasts', f: (r) => fmt(r.broadcasts) }, { h: 'Programmes', f: (r) => fmt(r.programmes) }, { h: 'Scheduled hours', f: (r) => fmt(r.scheduled_hours, 1) }, { h: 'Audience share', f: (r) => (r.audience_share_pct == null ? 'N/A' : r.audience_share_pct + '%') }], ok.map((d) => d.data.channel)));
   } else parts.push(note('Select two or more channels above to compare them.'));
-  parts.push(res.data.items.length ? h('div', { class: 'chgrid' }, res.data.items.map((c) => U.ChannelCard(c, openChannel, sel.includes(c.channel_id)))) : empty('No channels match these filters', 'live_tv'),
+  parts.push(scatter, res.data.items.length ? h('div', { class: 'chgrid' }, res.data.items.map((c) => U.ChannelCard(c, openChannel, sel.includes(c.channel_id)))) : empty('No channels match these filters', 'live_tv'),
     pager(res.data.total, 12, f.offset, (o) => { f.offset = o; redo(); }),
-    h('h2', {}, 'Channel ranking'), table([{ h: '#', f: (r) => r.rank, sort: (r) => r.rank }, { h: 'Channel', f: (r) => r.name, sort: (r) => r.name }, { h: 'Broadcasts', f: (r) => fmt(r.broadcasts), sort: (r) => r.broadcasts },
+    h('h2', {}, 'Channel ranking'), table([{ h: '#', f: (r) => r.rank, sort: (r) => r.rank }, { h: 'Channel', f: (r) => U.WithLogo(r.name, { kind: r.kind }), sort: (r) => r.name }, { h: 'Broadcasts', f: (r) => fmt(r.broadcasts), sort: (r) => r.broadcasts },
       { h: 'Change', f: (r) => (r.previous_broadcasts ? pct(Math.round(1000 * (r.broadcasts - r.previous_broadcasts) / r.previous_broadcasts) / 10) : 'N/A') },
       { h: 'Programmes', f: (r) => fmt(r.programmes), sort: (r) => r.programmes }, { h: 'Avg runtime (min)', f: (r) => fmt(r.avg_runtime_minutes, 1) },
       { h: 'Audience viewers', f: (r) => fmt(r.audience_viewers) }, { h: 'Audience share', f: (r) => (r.audience_share_pct == null ? 'N/A' : r.audience_share_pct + '%') }], all.data.items, 'No channels'));
@@ -149,16 +154,12 @@ views.channels = async (root) => {
 async function openChannel(c) {
   const res = await api(`/analytics/channels/${c.channel_id}` + fq({ granularity: 'day' })).catch((e) => { toast(e.message); return null; });
   if (!res) return;
-  const m = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': c.name });
-  const close = () => { m.remove(); document.removeEventListener('keydown', esc); }; const esc = (e) => { if (e.key === 'Escape') close(); };
-  m.addEventListener('click', (e) => { if (e.target === m) close(); }); document.addEventListener('keydown', esc);
   const d = res.data;
-  m.append(h('div', { class: 'box' }, h('div', { style: 'display:flex;justify-content:space-between' }, h('h2', { style: 'margin:0' }, c.name), h('button', { class: 'icon-btn', 'aria-label': 'Close', onclick: close }, icon('close'))),
+  U.Drawer({ title: c.name, content: h('div', {}, h('p', { style: 'margin:0 0 8px' }, U.WithLogo(c.name, { kind: c.kind })),
     ...envelopeNotes(res),
     h('div', { class: 'grid2' }, panel('Daily scheduled broadcasts', U.SeriesChart({ type: 'bar', labels: d.daily.map((x) => x.date), series: [{ name: 'Broadcasts', values: d.daily.map((x) => x.broadcasts) }] })),
       panel('Peak viewing periods (scheduled hour)', U.SeriesChart({ type: 'bar', labels: d.hour_profile.map((x) => String(x.hour).padStart(2, '0')), series: [{ name: 'Broadcasts', values: d.hour_profile.map((x) => x.broadcasts) }] }))),
-    d.audience_available ? null : note('No audience measurement supplied for this channel: audience, share and viewing duration are N/A.', 'info')));
-  document.body.append(m);
+    d.audience_available ? null : note('No audience measurement supplied for this channel: audience, share and viewing duration are N/A.', 'info')) });
 }
 
 views.weekly = async (root) => {
@@ -311,19 +312,19 @@ views.audience = async (root) => {
 };
 views.ingestion = async (root) => {
   const [st, runs] = await Promise.all([api('/status'), api('/ingestion/runs?limit=20')]);
-  const key = h('input', { type: 'password', placeholder: 'Operator API key', autocomplete: 'off', 'aria-label': 'Operator API key', value: sessionStorage.getItem('opkey') || '' });
+  const key = h('input', { type: 'password', placeholder: 'Operator API key', autocomplete: 'off', 'aria-label': 'Operator API key', value: U.Auth.key() });
   const act = (label, path, ic) => { const b = h('button', { class: 'btn primary' }, icon(ic), label);
     b.addEventListener('click', async () => {
       if (!key.value) return toast('Enter an operator API key. Public visitors have read-only access.');
-      sessionStorage.setItem('opkey', key.value); b.disabled = true;
+      U.Auth.set(key.value); b.disabled = true;
       try { const r = await api(path, { method: 'POST', headers: { 'X-API-Key': key.value } }); toast(`${label}: ${r.status}${r.episodes != null ? ` (${r.episodes} episodes)` : r.rows != null ? ` (${r.rows} rows)` : ''}`, true); render(); }
       catch (e) { toast(e.status === 401 || e.status === 403 ? 'Not authorised: invalid or insufficient API key.' : e.message); } finally { b.disabled = false; } });
     return b; };
   root.replaceChildren(
-    h('div', { class: 'cards' }, metric('Ingestion success rate', runs.success_rate == null ? 'N/A' : `${runs.success_rate}%`, 'task_alt', `${runs.succeeded}/${runs.runs} recent runs`), metric('Last successful sync (UTC)', st.sync.last_successful_sync || 'never', 'sync', ago(st.sync.age_seconds)), metric('Refresh interval', `${Math.round(st.sync.refresh_interval_seconds / 60)} min`, 'schedule', st.sync.stale ? 'Data is stale' : 'Data is fresh')),
+    h('div', { class: 'cards' }, metric('Ingestion success rate', runs.success_rate == null ? 'N/A' : `${runs.success_rate}%`, 'task_alt', `${runs.succeeded}/${runs.runs} recent runs`), metric('Last successful sync (London)', st.sync.last_successful_sync ? U.londonDateTime(st.sync.last_successful_sync) : 'never', 'sync', ago(st.sync.age_seconds)), metric('Refresh interval', `${Math.round(st.sync.refresh_interval_seconds / 60)} min`, 'schedule', st.sync.stale ? 'Data is stale' : 'Data is fresh')),
     h('h2', {}, 'Manual refresh (operators only)'), h('div', { class: 'filters' }, h('label', {}, 'API key (kept in this tab only)', key), act('Run refresh', '/ingestion/refresh', 'cloud_sync'), act('Load ONS population', '/ingestion/population/refresh', 'groups'), act('Load Netflix rankings', '/ingestion/rankings/refresh', 'leaderboard')),
     h('h2', {}, 'Recent runs'),
-    table([{ h: 'Run', k: 'run_id' }, { h: 'Started (UTC)', k: 'started_at' }, { h: 'Trigger', k: 'trigger' }, { h: 'Mode', k: 'mode' }, { h: 'Status', f: (r) => r.status }, { h: 'Programmes', k: 'programmes' }, { h: 'Episodes', k: 'episodes' }, { h: 'Rejected', k: 'rejected' }, { h: 'Duplicates skipped', k: 'duplicates' }, { h: 'Served from cache', f: (r) => (r.served_from_cache ? 'Yes' : 'No') }, { h: 'Error', wrap: true, f: (r) => r.error || 'N/A' }], runs.items, 'No ingestion runs yet'));
+    table([{ h: 'Run', k: 'run_id' }, { h: 'Started (London)', f: (r) => U.londonDateTime(r.started_at) }, { h: 'Trigger', k: 'trigger' }, { h: 'Mode', k: 'mode' }, { h: 'Status', f: (r) => r.status }, { h: 'Programmes', k: 'programmes' }, { h: 'Episodes', k: 'episodes' }, { h: 'Rejected', k: 'rejected' }, { h: 'Duplicates skipped', k: 'duplicates' }, { h: 'Served from cache', f: (r) => (r.served_from_cache ? 'Yes' : 'No') }, { h: 'Error', wrap: true, f: (r) => r.error || 'N/A' }], runs.items, 'No ingestion runs yet'));
 };
 views.monitoring = async (root) => {
   const st = await api('/status'); const u = st.upstream;
@@ -352,28 +353,46 @@ views.health = async (root) => {
 /* ---------- shell ---------- */
 let current = 'overview';
 const FILTERED = new Set(['overview', 'channels', 'weekly', 'monthly', 'yearly', 'population', 'uk-tv', 'streaming', 'schedule', 'audience']);
+const CHANNEL_FILTER = new Set(['overview', 'weekly', 'monthly', 'yearly', 'audience']);
+const REGION_FILTER = new Set(['overview', 'population', 'audience']);
+const isMobile = () => !matchMedia('(min-width:768px)').matches;
+const PRESET_LABEL = { today: 'Today', yesterday: 'Yesterday', this_week: 'This week', last_week: 'Last week', this_month: 'This month', last_month: 'Last month', last_30_days: 'Last 30 days', last_90_days: 'Last 90 days', this_year: 'This year', last_year: 'Last year', custom: 'Custom range' };
+function filterControls(upd) {
+  const demoOk = state.status && state.status.config.demo_mode_available;
+  const cmp = h('input', { type: 'checkbox' }); cmp.checked = F.compare; cmp.addEventListener('change', () => upd({ compare: cmp.checked }));
+  const demo = h('input', { type: 'checkbox' }); demo.checked = F.demo; demo.addEventListener('change', () => upd({ demo: demo.checked }));
+  const out = [U.DateRangePicker(F, upd), U.PeriodSelector(F.granularity, (g) => upd({ granularity: g }))];
+  if (CHANNEL_FILTER.has(current) && state.channelList) {
+    const sel = h('select', { 'aria-label': 'Channel' }, h('option', { value: '' }, 'All channels'), state.channelList.map((c) => h('option', { value: c.channel_id }, c.name)));
+    sel.value = F.channel; sel.addEventListener('change', () => upd({ channel: sel.value })); out.push(h('label', { class: 'fgroup' }, icon('live_tv'), sel));
+  }
+  if (REGION_FILTER.has(current)) {
+    const sel = h('select', { 'aria-label': 'Region' }, h('option', { value: '' }, 'All UK'), [['england', 'England'], ['scotland', 'Scotland'], ['wales', 'Wales'], ['northern-ireland', 'Northern Ireland']].map(([v, l]) => h('option', { value: v }, l)));
+    sel.value = F.region; sel.addEventListener('change', () => upd({ region: sel.value })); out.push(h('label', { class: 'fgroup' }, icon('map'), sel));
+  }
+  out.push(h('label', { class: 'tog' }, cmp, 'Compare with previous period'));
+  if (demoOk) out.push(h('label', { class: 'tog', title: 'Shows clearly labelled synthetic audience figures' }, demo, icon('science'), 'Demo Mode (synthetic)'));
+  return out;
+}
 function drawFilters() {
   const bar = $('#filters'); const show = FILTERED.has(current);
   bar.hidden = !show; if (!show) { bar.replaceChildren(); return; }
   const upd = (patch) => { Object.assign(F, patch); if (patch.preset && patch.preset !== 'custom') { F.start = ''; F.end = ''; } saveF(); drawFilters(); render(); };
   const demoOk = state.status && state.status.config.demo_mode_available;
-  const cmp = h('input', { type: 'checkbox', checked: F.compare ? '' : null }); cmp.checked = F.compare; cmp.addEventListener('change', () => upd({ compare: cmp.checked }));
-  const demo = h('input', { type: 'checkbox' }); demo.checked = F.demo; demo.addEventListener('change', () => upd({ demo: demo.checked }));
-  bar.replaceChildren(U.DateRangePicker(F, upd), U.PeriodSelector(F.granularity, (g) => upd({ granularity: g })),
-    h('label', { class: 'tog' }, cmp, 'Compare with previous period'),
-    demoOk ? h('label', { class: 'tog', title: 'Shows clearly labelled synthetic audience figures' }, demo, icon('science'), 'Demo Mode (synthetic)') : null);
+  if (isMobile()) {   // mobile: one compact button that opens the filters in a bottom sheet
+    const label = F.start && F.end ? `${F.start} → ${F.end}` : PRESET_LABEL[F.preset] || F.preset;
+    bar.replaceChildren(h('button', { class: 'btn', 'aria-haspopup': 'dialog', onclick: () => { const sheetUpd = (patch) => { sheet.close(); upd(patch); }; const body = h('div', { class: 'stack sheet-body' }, ...filterControls(sheetUpd)); const sheet = U.BottomSheet({ title: 'Filters', content: body }); } },
+      icon('tune'), label, ' · ', F.granularity));
+  } else bar.replaceChildren(...filterControls(upd));
   $('#banner').replaceChildren(...(F.demo && demoOk ? [h('div', { class: 'banner-demo', role: 'status' }, 'DEMO MODE: audience figures are synthetic demonstration data, not real measurements.')] : []));
 }
 async function render(auto) {
-  const id = SECTIONS.some((s) => s[0] === current) ? current : 'overview';
-  const root = $('#main'); const token = ++state.token;
-  $('#title').textContent = SECTIONS.find((s) => s[0] === id)[1];
-  document.title = `${$('#title').textContent} · Media Streaming Data Platform`;
-  document.querySelectorAll('#nav a').forEach((a) => (a.getAttribute('href') === '#/' + id ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+  const known = U.navFind(current); const id = known ? current : 'overview'; const root = $('#main'); const token = ++state.token;
+  shell.setActive(id);
   if (!auto) root.replaceChildren(skeleton(6), h('div', { class: 'skel', style: 'height:240px;margin-top:16px' }));
   const scroll = window.scrollY; const buf = h('div'); $('#auto').classList.add('spin');
-  try { await views[id](buf); if (token === state.token) { root.replaceChildren(...buf.childNodes); if (auto) window.scrollTo(0, scroll); setConn(true); } }
-  catch (e) { if (token !== state.token) return; setConn(false); toast(`Could not load data: ${e.message}`); if (!auto || !root.children.length) root.replaceChildren(U.ErrorAlert(`Data is unavailable: ${e.message}`, () => render()), empty('Nothing is shown rather than guessing.', 'cloud_off')); }
+  try { await views[id](buf); if (token === state.token) { root.replaceChildren(...buf.childNodes); if (auto) window.scrollTo(0, scroll); else if (document.activeElement === document.body) root.focus({ preventScroll: true }); setConn(true); } }
+  catch (e) { if (token !== state.token) return; setConn(false); toast(`Could not load data: ${e.message}`); if (!auto || !root.children.length) root.replaceChildren(U.ErrorState({ title: 'Data is unavailable', message: `${e.message}. Nothing is shown rather than guessing.`, retry: () => render() })); }
   finally { $('#auto').classList.remove('spin'); state.countdown = REFRESH_SECONDS; refreshChrome(); }
 }
 function setConn(ok) { const c = $('#conn'); c.firstChild.className = 'dot ' + (ok ? 'ok' : 'bad'); c.lastChild.textContent = ok ? 'API connected' : 'API unreachable'; }
@@ -387,16 +406,24 @@ async function refreshChrome() {
     if (!state.filtersDrawn) { state.filtersDrawn = true; drawFilters(); }
   } catch { setConn(false); }
 }
+async function loadBrands() {
+  try { U.setBrands(await api('/tv/brands')); } catch { /* logos are optional: initials are shown */ }
+  try { state.channelList = (await api('/analytics/channels' + qs({ preset: 'last_90_days', limit: 500 }))).data.items; } catch { state.channelList = []; }
+}
 function init() {
-  const nav = $('#nav');
-  SECTIONS.forEach(([id, label, ic]) => nav.append(h('a', { href: '#/' + id }, icon(ic), label)));
-  const route = () => { current = location.hash.replace(/^#\//, '') || 'overview'; $('#sidebar').classList.remove('open'); drawFilters(); render(); };
+  Object.assign(views, window.PlatformViews({ api, h, icon, fmt, panel, table, note, empty, F, openProgramme, metric, exportBtn, state, render: () => render() }));
+  views.ingestion = views.ingestion || views.pipelines;
+  shell = U.AppShell({
+    onNavigate: () => {}, search: { fetchProgrammes: async (q) => (await api('/tv/search?q=' + encodeURIComponent(q))).items || [], openProgramme, navigate: (id) => { location.hash = '#/' + id; } },
+  });
+  const route = () => { current = location.hash.replace(/^#\//, '') || 'overview'; shell.close(); drawFilters(); render(); window.scrollTo(0, 0); };
   window.addEventListener('hashchange', route);
-  $('#menu').addEventListener('click', () => $('#sidebar').classList.toggle('open'));
+  matchMedia('(min-width:768px)').addEventListener('change', () => drawFilters());
+  window.addEventListener('authchange', () => { if (['infrastructure', 'deployments', 'pipelines', 'settings'].includes(current)) render(true); });
   $('#reload').addEventListener('click', () => render());
   U.ThemeToggle($('#theme'));
   setInterval(() => { if (document.hidden) return; state.countdown -= 1; $('#auto').lastChild.textContent = `${state.countdown}s`; if (state.countdown <= 0) render(true); }, 1000);
-  route();
+  loadBrands().finally(route);
 }
 init();
 })();

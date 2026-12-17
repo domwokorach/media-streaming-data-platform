@@ -1,0 +1,33 @@
+/* Design tokens. Components use ONLY semantic tokens (never raw hex). Breakpoints (CSS cannot read variables in @media):
+   mobile 320-639 (4 col) · large mobile 640-767 (4 col) · tablet 768-1023 (8 col) · desktop 1024-1439 (12 col) · large 1440+ (12 col). */
+:root{
+  --font:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;--mono:'Roboto Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
+  --fs-xs:12px;--fs-sm:13px;--fs-md:14px;--fs-lg:16px;--fs-xl:20px;--fs-2xl:24px;--lh:1.5;
+  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--s7:48px;
+  --r-sm:6px;--r-md:8px;--r-lg:12px;--r-xl:16px;--r-full:999px;
+  --touch:44px;--sidebar-w:264px;--rail-w:72px;--header-h:56px;--content-max:1440px;
+  --z-header:20;--z-nav:30;--z-scrim:35;--z-drawer:36;--z-sheet:40;--z-modal:50;--z-toast:60;--z-tip:70;
+  --ease:160ms cubic-bezier(.2,.0,.2,1);
+}
+:root,[data-theme=light]{
+  --background:#F8FAFC;--surface:#FFFFFF;--surface-2:#F1F5F9;--primary:#2563EB;--on-primary:#FFFFFF;--text:#0F172A;--text-2:#64748B;
+  --border:#E2E8F0;--success:#16A34A;--warning:#D97706;--error:#DC2626;--info:#0284C7;
+  /* AA text variants of the status colours (the base colours are for icons, dots and fills) */
+  --success-text:#15803D;--warning-text:#B45309;--error-text:#B91C1C;--info-text:#0369A1;--primary-text:#1D4ED8;
+  --hover:rgba(15,23,42,.05);--scrim:rgba(15,23,42,.45);--focus:#2563EB;
+  --e1:0 1px 2px rgba(15,23,42,.06);--e2:0 4px 12px rgba(15,23,42,.08);--e3:0 12px 32px rgba(15,23,42,.16);
+  --c1:#2563EB;--c2:#0D9488;--c3:#D97706;--c4:#9333EA;--c5:#DB2777;--c6:#0284C7;
+  --seq-1:#DBEAFE;--seq-2:#93C5FD;--seq-3:#3B82F6;--seq-4:#1D4ED8;--seq-5:#1E3A8A;
+}
+[data-theme=dark]{
+  --background:#09090B;--surface:#18181B;--surface-2:#27272A;--primary:#60A5FA;--on-primary:#09090B;--text:#FAFAFA;--text-2:#A1A1AA;
+  --border:#3F3F46;--success:#4ADE80;--warning:#FBBF24;--error:#F87171;--info:#38BDF8;
+  --success-text:#4ADE80;--warning-text:#FBBF24;--error-text:#F87171;--info-text:#38BDF8;--primary-text:#60A5FA;
+  --hover:rgba(250,250,250,.07);--scrim:rgba(0,0,0,.6);--focus:#60A5FA;
+  --e1:0 0 0 1px rgba(255,255,255,.02);--e2:0 4px 12px rgba(0,0,0,.5);--e3:0 12px 32px rgba(0,0,0,.65);
+  --c1:#60A5FA;--c2:#2DD4BF;--c3:#FBBF24;--c4:#C084FC;--c5:#F472B6;--c6:#38BDF8;
+  --seq-1:#1E3A8A;--seq-2:#1D4ED8;--seq-3:#3B82F6;--seq-4:#93C5FD;--seq-5:#DBEAFE;
+}
+/* Aliases keep the earlier component styles working on the new tokens. */
+:root{--bg:var(--background);--panel:var(--surface);--panel2:var(--surface-2);--line:var(--border);--mute:var(--text-2);
+  --accent:var(--primary);--accent2:var(--primary-text);--ok:var(--success-text);--warn:var(--warning-text);--bad:var(--error-text);--shadow:var(--e1)}

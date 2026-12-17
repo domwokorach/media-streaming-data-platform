@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from . import audience
+from . import audience, platform
 from . import service as service_mod
 from .analytics import NATIONS, Q
 from .config import Settings
@@ -412,6 +412,68 @@ def admin_logs(request: Request, limit: int = Query(100, ge=1, le=500)) -> dict:
     return {"items": list(RING)[-limit:]}
 
 
+# -- brands, broadcasters, news and platform views -------------------------------------------------
+@router.get("/tv/brands", tags=["tv"], summary="Broadcaster brand logos (Brandfetch) for discovered channels")
+def tv_brands(request: Request, response: Response) -> dict:
+    _read(request)
+    response.headers["Cache-Control"] = PUBLIC_CACHE
+    names = [r["channel"] for r in svc(request).analytics.ext.channel_stats(
+        svc(request).analytics.frame(Q())[0])]
+    return platform.brands(svc(request), names)
+
+
+@router.get("/analytics/broadcasters", tags=["analytics"], summary="BBC, ITV, Channel 4, Channel 5 and Sky aggregates")
+def analytics_broadcasters(request: Request, response: Response, q: Q = Depends(query_params)) -> dict:
+    _read(request)
+    response.headers["Cache-Control"] = PUBLIC_CACHE
+    return svc(request).analytics.broadcasters(q)
+
+
+@router.get("/news", tags=["news"], summary="Headlines from permitted publisher RSS feeds (links to originals)")
+def news(request: Request, response: Response, publisher: Literal["bbc", "sky", "channel4", "itv"] | None = None,
+         category: str | None = Query(None, max_length=60), limit: int = Query(12, ge=1, le=50),
+         offset: int = Query(0, ge=0)) -> dict:
+    _read(request)
+    if not cfg(request).news_enabled:
+        raise HTTPException(404, "news is disabled")
+    response.headers["Cache-Control"] = PUBLIC_CACHE
+    data = svc(request).news.latest(publisher)
+    items = [i for i in data["items"] if not category or (i["category"] or "").lower() == category.lower()]
+    cats = sorted({i["category"] for i in data["items"] if i["category"]})
+    return {"items": items[offset:offset + limit], "total": len(items), "limit": limit, "offset": offset,
+            "categories": cats, "publishers": data["publishers"],
+            "attribution": "Headlines and descriptions are the publishers' own, shown with a link to the original article. "
+                           "Publisher images are not displayed."}
+
+
+@router.get("/platform/info", tags=["platform"], summary="Version and runtime (non-sensitive)")
+def platform_info(request: Request) -> dict:
+    _read(request)
+    return platform.public_info(svc(request))
+
+
+@router.get("/platform/catalogue", tags=["platform"], summary="Data catalogue: datasets, provenance, freshness")
+def platform_catalogue(request: Request, response: Response) -> dict:
+    _read(request)
+    response.headers["Cache-Control"] = PUBLIC_CACHE
+    return platform.catalogue(svc(request))
+
+
+@router.get("/platform/infrastructure", tags=["admin"], summary="Configured integrations and secret presence (admin only)")
+def platform_infrastructure(request: Request) -> dict:
+    require(request, cfg(request), "admin")
+    return platform.infrastructure(svc(request))
+
+
+@router.get("/platform/deployments", tags=["admin"], summary="Recent GitHub deployments (operator or admin)")
+def platform_deployments(request: Request) -> dict:
+    require(request, cfg(request), "operator")
+    try:
+        return platform.deployments(getattr(svc(request), "deploy_transport", platform.urllib_transport))
+    except (platform.UpstreamError, OSError, ValueError) as exc:
+        raise HTTPException(502, f"deployment history unavailable: {type(exc).__name__}") from exc
+
+
 def install(app: FastAPI, service: TVService | None = None) -> None:
     """Attach the TV API, security middleware and CORS to an existing FastAPI app."""
     configure()
@@ -448,7 +510,9 @@ def install(app: FastAPI, service: TVService | None = None) -> None:
                                     headers={"Retry-After": str(retry), "X-Request-ID": rid})
         response.headers["X-Request-ID"] = rid
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Referrer-Policy"] = "no-referrer"
+        # Not "no-referrer": third-party image CDNs (Brandfetch) require the request origin and treat its absence as hotlinking.
+        # Cross-origin requests still receive the origin only, never a path or query. Sensitive links use rel=noreferrer.
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains"
         if not path.startswith(("/docs", "/redoc", "/openapi", "/snapshot", "/dashboard")):

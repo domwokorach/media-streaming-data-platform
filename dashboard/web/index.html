@@ -2,48 +2,52 @@
 <html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Media Streaming Data Platform</title>
 <meta name="description" content="UK television and streaming schedule analytics powered by TVmaze.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0&display=swap">
+<meta name="color-scheme" content="light dark">
+<script src="/assets/theme-init.js"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Roboto+Mono:wght@400;500&family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0&display=swap">
+<link rel="stylesheet" href="/assets/tokens.css">
 <link rel="stylesheet" href="/assets/app.css">
+<link rel="stylesheet" href="/assets/shell.css">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<div class="shell">
-  <aside class="sidebar" id="sidebar" aria-label="Primary">
-    <div class="brand"><span class="material-symbols-outlined">monitoring</span>
-      <div><b>Media Streaming</b><small>Data Platform</small></div></div>
-    <nav id="nav"></nav>
-    <div class="side-foot">
-      <a href="/docs" target="_blank" rel="noopener"><span class="material-symbols-outlined">api</span>API docs</a>
-      <a href="/snapshot"><span class="material-symbols-outlined">photo_camera</span>Event snapshot</a>
-    </div>
-  </aside>
+<div class="shell" id="shell">
+  <aside class="sidebar" id="sidebar" aria-label="Primary"></aside>
+  <div class="scrim" id="scrim"></div>
   <div class="content">
-    <header class="topbar">
-      <button class="icon-btn menu" id="menu" aria-label="Toggle navigation"><span class="material-symbols-outlined">menu</span></button>
-      <h1 id="title">Platform Overview</h1>
-      <div class="top-right">
-        <span class="pill" id="conn" role="status" title="Upstream API connection"><i class="dot unknown"></i><span>Checking…</span></span>
-        <span class="pill" id="sync" title="Last successful synchronisation"><span class="material-symbols-outlined">sync</span><span>—</span></span>
-        <span class="pill" id="auto" title="Automatic refresh"><span class="material-symbols-outlined">autorenew</span><span>60s</span></span>
-        <button class="icon-btn" id="reload" aria-label="Refresh now"><span class="material-symbols-outlined">refresh</span></button>
-        <button class="icon-btn" id="theme" aria-label="Toggle dark / light mode"><span class="material-symbols-outlined">dark_mode</span></button>
+    <header class="header" id="header" role="banner">
+      <button class="icon-btn menu-btn" id="menu" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false"><span class="material-symbols-outlined" aria-hidden="true">menu</span></button>
+      <div class="titles"><nav class="crumbs" id="crumbs" aria-label="Breadcrumb"></nav><h1 id="title">Overview</h1></div>
+      <div class="search collapsed-mobile" id="search-host"></div>
+      <div class="header-actions">
+        <button class="icon-btn search-toggle" id="search-toggle" aria-label="Search"><span class="material-symbols-outlined" aria-hidden="true">search</span></button>
+        <div class="status-pills">
+          <span class="pill" id="conn" role="status" title="Upstream API connection"><i class="dot unknown"></i><span>Checking…</span></span>
+          <span class="pill" id="sync" title="Last successful synchronisation"><span class="material-symbols-outlined" aria-hidden="true">sync</span><span>—</span></span>
+          <span class="pill" id="auto" title="Automatic refresh"><span class="material-symbols-outlined" aria-hidden="true">autorenew</span><span>60s</span></span>
+        </div>
+        <button class="icon-btn" id="reload" aria-label="Refresh now"><span class="material-symbols-outlined" aria-hidden="true">refresh</span></button>
+        <button class="icon-btn" id="theme" aria-label="Theme"><span class="material-symbols-outlined" aria-hidden="true">contrast</span></button>
       </div>
     </header>
     <section id="filters" class="filterbar" aria-label="Global filters"></section>
     <div id="banner"></div>
     <main id="main" tabindex="-1"></main>
-    <footer class="foot">Data provided by <a href="https://www.tvmaze.com" target="_blank" rel="noopener">TVmaze.com</a>
-      (CC BY-SA 4.0). Broadcast times shown in Europe/London. Programme ratings are community scores, not audience viewing figures.</footer>
+    <footer class="foot">Schedules and programme data provided by <a href="https://www.tvmaze.com" target="_blank" rel="noopener">TVmaze.com</a>
+      (CC BY-SA 4.0). Population data: Office for National Statistics (OGL v3.0). Broadcast times shown in Europe/London.
+      Programme ratings are community scores, not audience viewing figures. Logos via Brandfetch; broadcaster names and logos are trademarks of their owners.</footer>
   </div>
+  <nav class="bottom-nav" id="bottom-nav" aria-label="Quick navigation"></nav>
 </div>
-<div id="toasts" aria-live="polite"></div>
+<div id="toasts" aria-live="polite" role="region" aria-label="Notifications"></div>
 <div class="tip" id="tip" hidden></div>
 <script src="/assets/components.js" defer></script>
+<script src="/assets/ui-extra.js" defer></script>
+<script src="/assets/ui-shell.js" defer></script>
+<script src="/assets/views-platform.js" defer></script>
 <script src="/assets/app.js" defer></script>
 </body>
 </html>

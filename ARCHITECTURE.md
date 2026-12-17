@@ -371,6 +371,26 @@ flowchart LR
 | Deployment approval | Manual review of `terraform plan` output | Manual process |
 | Cloud deployment | Manual `terraform apply` | Not automated (deliberate) |
 
+## Dashboard UI architecture
+
+```mermaid
+flowchart LR
+  subgraph Browser
+    TI[theme-init.js<br/>sets theme before paint] --> SH[ui-shell.js<br/>AppShell · Sidebar · MobileNav · GlobalSearch · Auth]
+    SH --> APP[app.js<br/>routing · filters · views]
+    APP --> CMP[components.js + ui-extra.js<br/>33 components, SVG charts]
+    APP --> PV[views-platform.js<br/>news · catalogue · pipelines · infrastructure]
+    TOK[tokens.css semantic tokens] --> SHC[shell.css layout 4/8/12 col] --> CMP
+  end
+  APP -- fetch /api/v1 --> API[FastAPI<br/>services/tv/api.py]
+  API --> NEWS[NewsService<br/>BBC · Sky · C4 RSS, text only, cached]
+  API --> PLAT[platform.py<br/>broadcasters · catalogue · deployments]
+  CMP -. img .-> BF[(cdn.brandfetch.io<br/>only if enabled)]
+```
+
+Decision: the SPA stays framework-free (no build step, strict CSP, nothing to break on Vercel); Streamlit remains the separate internal dashboard.
+Role gating is server-side (`/platform/infrastructure` admin, `/platform/deployments` operator); the browser only hides what it can't fetch.
+
 ## UK TV and streaming architecture
 
 ```mermaid

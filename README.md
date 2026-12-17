@@ -336,6 +336,21 @@ make lint               # or: python -m ruff check .
 make validate-products  # or: python -m catalog.validate product.yaml
 ```
 
+## Dashboard UI
+
+The SPA in `dashboard/web/` has a token-based design system (light, dark, system), a responsive shell (drawer and bottom navigation on mobile,
+icon rail on tablet, collapsible sidebar on desktop), 33 reusable components, 23 views in three navigation groups, global search, a news page
+and optional broadcaster logos. See [UI-DESIGN-SYSTEM.md](UI-DESIGN-SYSTEM.md).
+
+```bash
+make dev                                   # dashboard + API on http://localhost:8000 (PORT=... to change; 8051 is the Streamlit app)
+node tests/js/charts.test.js               # component tests (jsdom)
+node tests/e2e/responsive.cjs --full --shots=docs/screenshots   # real-browser layout + axe checks (needs playwright, axe-core)
+```
+
+Optional settings: `NEWS_ENABLED` (default true), `BRANDFETCH_ENABLED` / `BRANDFETCH_CLIENT_ID` (logos; check broadcaster brand guidelines first),
+`GITHUB_REPOSITORY` (Deployment History).
+
 ## UK TV and streaming data (TVmaze)
 
 The platform also ingests the UK television and streaming schedule from the free [TVmaze API](https://www.tvmaze.com/api)

@@ -37,6 +37,12 @@ platform never invents data.
 | POST | `/api/v1/ingestion/refresh?mode=incremental\|full` | **operator, admin** | Trigger an ingestion run |
 | GET | `/api/v1/ingestion/cron` | **operator, admin, cron secret** | Vercel Cron variant (GET) |
 | GET | `/api/v1/admin/logs` | **admin** | Recent structured logs |
+| GET | `/api/v1/news` | public | RSS headlines (BBC, Sky, Channel 4). Filters: `publisher`, `category`, `limit`, `offset`. 404 when `NEWS_ENABLED=false` |
+| GET | `/api/v1/tv/brands` | public | Channel to broadcaster-logo mapping (empty unless `BRANDFETCH_ENABLED`) |
+| GET | `/api/v1/analytics/broadcasters` | public | BBC / ITV / Channel 4 / Channel 5 / Sky cards: channels, programmes, broadcasts, N/A audience |
+| GET | `/api/v1/platform/info` · `/platform/catalogue` | public | Runtime info; counts per stored dataset |
+| GET | `/api/v1/platform/deployments` | **operator, admin** | Deployment history from GitHub (`GITHUB_REPOSITORY`) |
+| GET | `/api/v1/platform/infrastructure` | **admin** | Configuration presence (booleans only, never secret values) |
 
 Set `DASHBOARD_PUBLIC=false` to require an API key for every endpoint above except health/readiness.
 

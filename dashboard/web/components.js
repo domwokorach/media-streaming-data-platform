@@ -34,6 +34,7 @@ function tipOn(el, text) {
   el.addEventListener('blur', () => { t.hidden = true; });
   el.addEventListener('mouseleave', () => { t.hidden = true; });
   el.setAttribute('tabindex', '0'); el.setAttribute('aria-label', text);
+  if (!el.getAttribute('role') && !/^(BUTTON|A|INPUT|SELECT)$/i.test(el.tagName)) el.setAttribute('role', 'img');   // aria-label is only valid on a role
   return el;
 }
 const niceMax = (v) => { if (!v || v <= 0) return 1; const p = 10 ** Math.floor(Math.log10(v)); const f = v / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p; };
@@ -46,7 +47,7 @@ function SourceBadge(source, classification, updated) {
   const cls = classification || 'Unavailable data';
   const demo = cls === 'Synthetic demonstration data';
   const b = h('span', { class: 'src' + (demo ? ' demo' : cls === 'Unavailable data' ? ' na' : ''), title: `${source} · ${cls}${updated ? ' · updated ' + updated : ''}` },
-    icon(CLASS_ICON[cls] || 'info'), `${source} · ${cls}`);
+    icon(CLASS_ICON[cls] || 'info'), !source || source === 'none' ? cls : `${source} · ${cls}`);
   return b;
 }
 function StatusIndicator(state, text) { return h('span', { class: 'pill', role: 'status' }, h('i', { class: 'dot ' + state }), text); }
@@ -84,8 +85,8 @@ function ChannelSelector(channels, selected, onChange, max = 4) {
   const box = h('fieldset', { class: 'chips' }, h('legend', {}, `Compare channels (up to ${max})`),
     channels.map((c) => {
       const on = selected.includes(c.channel_id);
-      return h('button', { type: 'button', class: 'chip' + (on ? ' on' : ''), 'aria-pressed': String(on), onclick: () => {
-        const next = on ? selected.filter((x) => x !== c.channel_id) : [...selected, c.channel_id].slice(-max); onChange(next); } }, c.name);
+      return h('button', { type: 'button', class: 'chip brandchip' + (on ? ' on' : ''), 'aria-pressed': String(on), onclick: () => {
+        const next = on ? selected.filter((x) => x !== c.channel_id) : [...selected, c.channel_id].slice(-max); onChange(next); } }, window.UI.BrandLogo ? window.UI.BrandLogo(c.name, { size: 'sm', kind: c.kind }) : null, c.name);
     }));
   return box;
 }
@@ -116,10 +117,10 @@ function MetricCard(m, compare) {
     const up = m.change_pct >= 0;
     change = h('span', { class: 'chg ' + (up ? 'up' : 'down'), title: `Previous period: ${fmt(m.previous, 1)}` }, icon(up ? 'arrow_upward' : 'arrow_downward'), `${Math.abs(m.change_pct)}%`,
       h('small', {}, ` vs ${compact(m.previous)}`));
-  } else if (compare && m.available && m.previous != null) change = h('small', {}, `Previous: ${compact(m.previous)}`);
+  } else if (compare && m.available && m.previous != null) change = h('small', {}, m.previous === 0 ? 'No data in the previous period' : `Previous: ${compact(m.previous)}`);
   return h('div', { class: 'card metric' + (m.available ? '' : ' unavailable'), title: m.tooltip }, h('div', { class: 'label' }, icon(m.icon), m.label),
     h('b', { class: m.available && typeof m.value === 'string' ? 'txt' : '' }, val), change, m.available ? Sparkline(m.sparkline, m.label) : null,
-    SourceBadge(m.source, m.classification, m.updated_at), m.updated_at ? h('small', { class: 'upd' }, `Updated ${m.updated_at}`) : h('small', { class: 'upd' }, m.available ? '' : (m.tooltip || 'No data source supplied')));
+    SourceBadge(m.source, m.classification, m.updated_at), m.updated_at ? h('small', { class: 'upd' }, `Updated ${window.UI.londonDateTime ? window.UI.londonDateTime(m.updated_at) : m.updated_at}`) : h('small', { class: 'upd' }, m.available ? '' : (m.tooltip || 'No data source supplied')));
 }
 function ago(sec) { if (sec == null) return 'N/A'; if (sec < 90) return `${sec}s ago`; if (sec < 5400) return `${Math.round(sec / 60)} min ago`; return `${Math.round(sec / 3600)} h ago`; }
 
@@ -127,7 +128,8 @@ function ago(sec) { if (sec == null) return 'N/A'; if (sec < 90) return `${sec}s
 function SeriesChart({ type = 'line', labels, series, unit = '', height = 240, label = 'Chart' }) {
   const has = series.some((se) => se.values.some((v) => v != null));
   if (!labels.length || !has) return EmptyState('No data for this period', 'show_chart');
-  const W = 640, H = height, m = { l: 48, r: 12, t: 12, b: 28 }, iw = W - m.l - m.r, ih = H - m.t - m.b;
+  // ChartCard sets the measured card width so one SVG unit is about one CSS pixel and axis text stays readable in narrow cards.
+  const W = Math.max(280, Math.min(1100, Math.round((window.UI && window.UI.SeriesChart && window.UI.SeriesChart.hint) || 640))), H = height, m = { l: 48, r: 12, t: 12, b: 28 }, iw = W - m.l - m.r, ih = H - m.t - m.b;
   const stacked = type === 'stacked-bar' || type === 'stacked-area';
   const totals = labels.map((_, i) => series.reduce((a, se) => a + (se.values[i] || 0), 0));
   const max = niceMax(stacked ? Math.max(...totals) : Math.max(...series.flatMap((se) => se.values.filter((v) => v != null))));
@@ -256,36 +258,28 @@ function PopulationMap(geo, valueByCode, unitLabel, onPick) {
 function DataTable(cols, rows, empty = 'No rows', opts = {}) {
   if (!rows.length) return EmptyState(empty, 'table_rows');
   let sorted = rows, dir = 1, key = null;
-  const wrap = h('div', { class: 'table-wrap' });
+  const wrap = h('div', { class: 'table-wrap stack', tabindex: '0', role: 'region', 'aria-label': opts.caption || 'Data table (scrollable)' });
   const draw = () => {
     const head = h('tr', {}, cols.map((c) => { const th = h('th', { scope: 'col', 'aria-sort': key === c.h ? (dir > 0 ? 'ascending' : 'descending') : 'none' });
       if (c.sort) { const b = h('button', { class: 'th-btn', onclick: () => { dir = key === c.h ? -dir : 1; key = c.h; sorted = [...rows].sort((a, b) => dir * ((c.sort(a) > c.sort(b)) - (c.sort(a) < c.sort(b)))); draw(); } }, c.h, icon('unfold_more')); th.append(b); } else th.append(c.h); return th; }));
     wrap.replaceChildren(h('table', {}, opts.caption && h('caption', { class: 'sr' }, opts.caption), h('thead', {}, head),
-      h('tbody', {}, sorted.map((r) => h('tr', {}, cols.map((c) => h('td', { class: c.wrap ? 'wrap' : '' }, c.f ? c.f(r) : (r[c.k] ?? 'N/A'))))))));
+      h('tbody', {}, sorted.map((r) => h('tr', {}, cols.map((c) => h('td', { class: (c.wrap ? 'wrap ' : '') + (c.num ? 'num' : ''), 'data-label': c.h }, c.f ? c.f(r) : (r[c.k] ?? 'N/A'))))))));
   };
   draw(); return wrap;
-}
-function logo(c, initials) {
-  const fallback = h('span', { class: 'logo', 'aria-hidden': 'true', title: 'No logo supplied by the source' }, initials);
-  if (!c.logo || !c.logo.url) return fallback;
-  const img = h('img', { class: 'logo logo-img', src: c.logo.url, alt: `${c.logo.domain} logo`, width: '40', height: '40', loading: 'lazy',
-    title: `Broadcaster logo (${c.logo.domain}) via ${c.logo.source}; not necessarily this channel's own logo` });
-  img.addEventListener('error', () => img.replaceWith(fallback));
-  return img;
 }
 function ChannelCard(c, onOpen, selected) {
   const initials = c.name.split(/\s+/).map((w) => w[0]).join('').slice(0, 3).toUpperCase();
   return h('div', { class: 'card channel' + (selected ? ' sel' : ''), role: 'group', 'aria-label': c.name },
-    h('div', { class: 'ch-head' }, logo(c, initials), h('div', {}, h('b', {}, c.name), h('small', {}, `#${c.rank} · ${c.kind === 'tv' ? 'TV channel' : 'Streaming platform'}`))),
+    h('div', { class: 'ch-head' }, window.UI.BrandLogo(c.name, { size: 'md', kind: c.kind }), h('div', {}, h('b', {}, c.name), h('small', {}, `#${c.rank} · ${c.kind === 'tv' ? 'TV channel' : 'Streaming platform'}`))),
     h('dl', { class: 'kv' }, h('dt', {}, 'Programmes'), h('dd', {}, fmt(c.programmes)), h('dt', {}, 'Scheduled broadcasts'), h('dd', {}, fmt(c.broadcasts)),
       h('dt', {}, 'Scheduled hours'), h('dd', {}, fmt(c.scheduled_hours, 1)), h('dt', {}, 'Peak hours'), h('dd', {}, c.peak_hours.length ? c.peak_hours.map((x) => `${String(x).padStart(2, '0')}:00`).join(', ') : 'N/A'),
       h('dt', {}, 'Audience viewers'), h('dd', {}, fmt(c.audience_viewers)), h('dt', {}, 'Audience share'), h('dd', {}, c.audience_share_pct == null ? 'N/A' : c.audience_share_pct + '%'),
       h('dt', {}, 'Avg viewing duration'), h('dd', {}, 'N/A')),
-    h('button', { class: 'btn', onclick: () => onOpen(c) }, icon('open_in_new'), 'Details'));
+    h('button', { class: 'btn', onclick: () => onOpen(c), 'aria-label': `View analytics for ${c.name}` }, icon('analytics'), 'View analytics'));
 }
 function Pager(total, limit, offset, go) {
   const page = Math.floor(offset / limit) + 1, pages = Math.max(1, Math.ceil(total / limit));
-  return h('div', { class: 'pg' }, h('button', { class: 'btn', disabled: offset <= 0, onclick: () => go(Math.max(0, offset - limit)) }, icon('chevron_left'), 'Previous'),
+  return h('nav', { class: 'pg', 'aria-label': 'Pagination' }, h('button', { class: 'btn', disabled: offset <= 0, onclick: () => go(Math.max(0, offset - limit)) }, icon('chevron_left'), 'Previous'),
     `Page ${page} of ${pages} · ${fmt(total)} results`, h('button', { class: 'btn', disabled: offset + limit >= total, onclick: () => go(offset + limit) }, 'Next', icon('chevron_right')));
 }
 
@@ -293,4 +287,14 @@ window.UI = { h, s, icon, fmt, compact, tipOn, SourceBadge, StatusIndicator, Loa
   PeriodSelector, SearchInput, ChannelSelector, FilterPanel, ExportButton, ThemeToggle, MetricCard, Sparkline, SeriesChart, AudienceLineChart,
   ViewingAreaChart, ChannelBarChart, Doughnut, MarketShareChart, DemographicsChart, ProgressBars, ViewingHeatmap, CalendarHeatmap, PopulationMap,
   DataTable, ChannelCard, Pager, COLORS };
+/* Attach source data to chart nodes so ChartCard can offer zoom/pan and CSV export without each view repeating it. */
+{
+  const U = window.UI, Series = U.SeriesChart;
+  U.SeriesChart = (o) => { const n = Series(o); if (n && n.nodeType === 1 && !n.classList.contains('empty')) n.__opts = { ...o }; return n; };
+  U.AudienceLineChart = (labels, series, unit) => U.SeriesChart({ type: 'line', labels, series, unit, label: 'Audience trend' });
+  U.ViewingAreaChart = (labels, series, unit, stacked) => U.SeriesChart({ type: stacked ? 'stacked-area' : 'area', labels, series, unit, label: 'Viewing activity' });
+  const withCsv = (fn) => (rows, label, value, ...rest) => { const n = fn(rows, label, value, ...rest); if (n && n.nodeType === 1 && rows && rows.length) n.__csv = { headers: [label, value], rows: rows.map((r) => [r[label], r[value]]) }; return n; };
+  U.ChannelBarChart = withCsv(U.ChannelBarChart); U.Doughnut = withCsv(U.Doughnut);
+  U.MarketShareChart = (rows, label, value) => U.Doughnut(rows, label, value, ''); U.DemographicsChart = (rows, label, value, unit) => U.ChannelBarChart(rows.map((r) => ({ ...r })), label, value, unit);
+}
 })();

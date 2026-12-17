@@ -6,7 +6,7 @@ from datetime import datetime
 
 from pydantic import ValidationError
 
-from . import audience, sources
+from . import audience, platform, sources
 from .analytics import Analytics
 from .bigquery import build_sink
 from .cache import TTLCache
@@ -61,6 +61,7 @@ class TVService:
         self.client = client or TVmazeClient(settings, on_request=self.store.record_request)
         self.pipeline = Pipeline(settings, self.client, self.store, sink if sink is not None else build_sink(settings))
         self.cache = TTLCache(settings.cache_ttl)
+        self.news = platform.NewsService()
         self.analytics = Analytics(self)
         self.ext = self.analytics.ext
         self.source_clients: dict = {}
@@ -254,7 +255,7 @@ class TVService:
         degraded = bool(runs and runs[0]["status"] in ("failed", "partial"))
         upstream = ("disabled" if not s.tvmaze_enabled else "unknown" if not req["requests"] else
                     "degraded" if req["requests"] and req["failed"] / req["requests"] > 0.2 else "connected")
-        return {"service": "media-streaming-data-platform", "version": "0.2.0",
+        return {"service": "media-streaming-data-platform", "version": "0.3.0",
                 "status": "degraded" if degraded else "ok", "upstream": {"provider": "TVmaze", "state": upstream,
                                                                          **req},
                 "sync": self.sync_info(), "ingestion": self.store.run_stats(), "recent_runs": [
@@ -266,7 +267,8 @@ class TVService:
                 "config": {"country": s.country, "timezone": s.timezone, "tvmaze_enabled": s.tvmaze_enabled,
                            "refresh_interval_seconds": s.refresh_interval, "dashboard_public": s.dashboard_public,
                            "bigquery_enabled": self.pipeline.sink is not None,
-                           "demo_mode_available": s.demo_mode_enabled},
+                           "demo_mode_available": s.demo_mode_enabled, "news_enabled": s.news_enabled,
+                           "brandfetch_enabled": bool(s.brandfetch_enabled and s.brandfetch_client_id)},
                 "uptime_seconds": int((utcnow() - self.started_at).total_seconds())}
 
     def audience_datasets(self) -> list[dict]:
