@@ -6,16 +6,19 @@ from datetime import datetime
 
 from pydantic import ValidationError
 
-from . import audience, sources
+from . import audience, platform, sources
 from .analytics import Analytics
 from .bigquery import build_sink
 from .cache import TTLCache
 from .client import NotFound, TVmazeClient, UpstreamError
 from .config import Settings
+from .logging_setup import log
 from .models import Show
 from .pipeline import Pipeline, programme_row
+from .providers import ProviderBook, audience_reason
 from .store import Store, genres_list
 from .timeutil import iso, utcnow
+from .youtube_live import BackgroundPoller, YouTubeLive
 
 logger = logging.getLogger("tv.service")
 ATTRIBUTION = {"provider": "TVmaze", "url": "https://www.tvmaze.com",
@@ -61,9 +64,14 @@ class TVService:
         self.client = client or TVmazeClient(settings, on_request=self.store.record_request)
         self.pipeline = Pipeline(settings, self.client, self.store, sink if sink is not None else build_sink(settings))
         self.cache = TTLCache(settings.cache_ttl)
+        self.news = platform.NewsService()
         self.analytics = Analytics(self)
         self.ext = self.analytics.ext
         self.source_clients: dict = {}
+        self.providers = ProviderBook(self.ext)
+        self.youtube = YouTubeLive(settings, self.ext, self.providers)
+        self.poller: BackgroundPoller | None = None
+        self._last_ons_attempt: float | None = None
         self._lock = threading.Lock()
         self._last_lazy_attempt: float | None = None
         self.started_at = utcnow()
@@ -93,6 +101,41 @@ class TVService:
             return  # upstream recently failed; keep serving cached data
         self._last_lazy_attempt = time.monotonic()
         self.refresh("lazy", "lazy")
+
+    def ensure_population(self) -> None:
+        """Load ONS population in the background the first time it is needed (never blocks a read)."""
+        s = self.settings
+        if not s.ons_enabled or self.store.get_meta("population_loaded_at"):
+            return
+        if self._last_ons_attempt is not None and time.monotonic() - self._last_ons_attempt < 600:
+            return
+        self._last_ons_attempt = time.monotonic()
+
+        def load() -> None:
+            try:
+                refresh_population(self)
+            except Exception:  # noqa: S110 - already logged and recorded as the provider's connection_failed state
+                pass
+
+        threading.Thread(target=load, name="ons-load", daemon=True).start()
+
+    def provider_status(self) -> dict:
+        self.ensure_population()
+        providers = self.providers.build(self)
+        return {"providers": providers, "overall": self.providers.overall(providers), "audience_reason": audience_reason(providers),
+                "generated_at": iso(utcnow()),
+                "note": "States describe each source's connection. YouTube livestream viewers are platform-reported and are never UK television audience."}
+
+    def start_background(self) -> None:
+        s = self.settings
+        if s.youtube_enabled and s.youtube_api_key and s.youtube_poll_background and self.poller is None:
+            self.poller = BackgroundPoller(self.youtube, s.youtube_poll_seconds)
+            self.poller.start()
+
+    def stop_background(self) -> None:
+        if self.poller:
+            self.poller.stop()
+            self.poller = None
 
     # -- reads --------------------------------------------------------------------------
     def schedule(self, **kw) -> dict:
@@ -254,7 +297,7 @@ class TVService:
         degraded = bool(runs and runs[0]["status"] in ("failed", "partial"))
         upstream = ("disabled" if not s.tvmaze_enabled else "unknown" if not req["requests"] else
                     "degraded" if req["requests"] and req["failed"] / req["requests"] > 0.2 else "connected")
-        return {"service": "media-streaming-data-platform", "version": "0.2.0",
+        return {"service": "media-streaming-data-platform", "version": "0.3.0",
                 "status": "degraded" if degraded else "ok", "upstream": {"provider": "TVmaze", "state": upstream,
                                                                          **req},
                 "sync": self.sync_info(), "ingestion": self.store.run_stats(), "recent_runs": [
@@ -266,7 +309,8 @@ class TVService:
                 "config": {"country": s.country, "timezone": s.timezone, "tvmaze_enabled": s.tvmaze_enabled,
                            "refresh_interval_seconds": s.refresh_interval, "dashboard_public": s.dashboard_public,
                            "bigquery_enabled": self.pipeline.sink is not None,
-                           "demo_mode_available": s.demo_mode_enabled},
+                           "demo_mode_available": s.demo_mode_enabled, "news_enabled": s.news_enabled,
+                           "brandfetch_enabled": bool(s.brandfetch_enabled and s.brandfetch_client_id)},
                 "uptime_seconds": int((utcnow() - self.started_at).total_seconds())}
 
     def audience_datasets(self) -> list[dict]:
@@ -301,10 +345,20 @@ def _ext_client(svc: TVService, key: str, base: str) -> "sources.TVmazeClient":
 
 
 def refresh_population(svc: TVService) -> dict:
-    rows = sources.fetch_population(_ext_client(svc, "ons", sources.ONS_API))
-    svc.ext.replace_population(rows)
-    svc.analytics.ext.store.set_meta("population_loaded_at", iso(utcnow()))
-    return {"status": "success", "rows": len(rows), "year": rows[0]["year"] if rows else None}
+    svc.providers.syncing("ons", True)
+    try:
+        rows = sources.fetch_population(_ext_client(svc, "ons", sources.ONS_API))
+        svc.ext.replace_population(rows)
+        svc.analytics.ext.store.set_meta("population_loaded_at", iso(utcnow()))
+        year = rows[0]["year"] if rows else None
+        svc.providers.report("ons", "connected", f"Mid-year population estimates for {year} loaded.", ok=True)
+        return {"status": "success", "rows": len(rows), "year": year}
+    except Exception as exc:
+        log(logger, logging.WARNING, "ons_refresh_failed", error=type(exc).__name__)
+        svc.providers.report("ons", "connection_failed", "The ONS API could not be reached or returned unexpected data. Retrying automatically.", ok=False)
+        raise
+    finally:
+        svc.providers.syncing("ons", False)
 
 
 def refresh_rankings(svc: TVService, open_lines=None) -> dict:

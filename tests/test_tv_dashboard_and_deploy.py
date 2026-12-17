@@ -12,9 +12,16 @@ from tests.tv_support import make_service
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "dashboard" / "web"
-SECTIONS = ["TV Channels", "Weekly Analytics", "Monthly Analytics", "Yearly Analytics", "UK Population & Audience",
-            "Platform Overview", "UK Television", "Streaming Platforms", "TV Schedule", "Programme Catalogue",
-            "Audience Analytics", "Data Ingestion", "API Monitoring", "Data Quality", "System Health"]
+SECTIONS = ["Overview", "Weekly Analytics", "Monthly Analytics", "Yearly Analytics", "Population & Audience", "Television Channels",
+            "Streaming Platforms", "YouTube Live", "TV Schedule", "News", "Programme Catalogue", "Audience Analytics", "UK Television", "Data Catalogue",
+            "Data Products", "Data Pipelines", "API Monitoring", "Data Quality", "Infrastructure", "Deployment History", "System Health",
+            "Settings", "Documentation", "Theme Preferences"]
+NAV_GROUPS = ["Analytics", "Platform Engineering", "Administration"]
+JS_FILES = ["theme-init.js", "components.js", "ui-extra.js", "ui-shell.js", "views-platform.js", "views-providers.js", "app.js"]
+
+
+def all_js() -> str:
+    return "\n".join((WEB / f).read_text() for f in JS_FILES)
 
 
 def test_dashboard_served_to_browsers_and_json_to_clients(tmp_path):
@@ -22,28 +29,31 @@ def test_dashboard_served_to_browsers_and_json_to_clients(tmp_path):
     c = TestClient(create_app(object(), svc))
     html = c.get("/", headers={"accept": "text/html"})
     assert html.status_code == 200 and "text/html" in html.headers["content-type"]
-    assert "Media Streaming" in html.text and "/assets/app.js" in html.text and "/assets/components.js" in html.text
+    assert "Media Streaming" in html.text and all(f"/assets/{f}" in html.text for f in ("app.js", "components.js", "ui-extra.js", "ui-shell.js", "views-platform.js", "views-providers.js", "tokens.css", "shell.css"))
     assert c.get("/", headers={"accept": "application/json"}).json()["status"] == "operational"
     assert c.get("/dashboard").status_code == 200 and c.get("/snapshot").status_code == 200
     assert c.get("/assets/app.js").status_code == 200 and c.get("/assets/app.css").status_code == 200
 
 
 def test_dashboard_has_every_section_and_required_ui():
-    js = (WEB / "app.js").read_text() + (WEB / "components.js").read_text()
-    html, css = (WEB / "index.html").read_text(), (WEB / "app.css").read_text()
+    js = all_js()
+    html = (WEB / "index.html").read_text()
+    tokens = (WEB / "tokens.css").read_text()
     for title in SECTIONS:
         assert f"'{title}'" in js, title
-    assert "Material+Symbols" in html and 'data-theme="dark"' in html
-    assert "[data-theme=light]" in css and "prefers-color-scheme" in js          # dark/light mode
+    for group in NAV_GROUPS:
+        assert f"label: '{group}'" in js, group
+    assert "Material+Symbols" in html and 'data-theme="dark"' in html and "family=Inter" in html and "Roboto+Mono" in html
+    assert "[data-theme=light]" in tokens and "[data-theme=dark]" in tokens and "prefers-color-scheme" in js     # dark/light/system
     for marker in ("skeleton", "empty(", "toast(", "pager(", "countdown", "last_successful_sync", "openProgramme"):
         assert marker in js, marker
     assert "not audience viewing figures" in js
 
 
 def test_dashboard_never_injects_raw_html():
-    js = (WEB / "app.js").read_text() + (WEB / "components.js").read_text()
+    js = all_js()
     assert not re.search(r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(", js.replace("w.eval", ""))
-    assert "<script>" not in (WEB / "index.html").read_text().replace('<script src="/assets/app.js" defer></script>', "").replace('<script src="/assets/components.js" defer></script>', "")
+    assert not re.search(r"<script(?![^>]*\ssrc=)", (WEB / "index.html").read_text())      # no inline scripts (CSP: script-src 'self')
 
 
 def test_vercel_config_and_entrypoint():
@@ -97,18 +107,61 @@ COMPONENTS = ["DateRangePicker", "PeriodSelector", "MetricCard", "Sparkline", "A
               "EmptyState", "ErrorAlert", "ExportButton", "ThemeToggle"]
 
 
+COMPONENTS = ["AppShell", "Sidebar", "NavigationRail", "MobileNavigation", "Header", "Breadcrumbs", "GlobalSearch", "MetricCard", "BrandLogo",
+              "ChannelCard", "ProgrammeCard", "NewsCard", "ChartCard", "Sparkline", "DateRangePicker", "PeriodSelector", "ChannelSelector",
+              "FilterPanel", "DataTable", "StatusIndicator", "ProgressIndicator", "SourceBadge", "Tooltip", "Modal", "Drawer", "BottomSheet",
+              "LoadingSkeleton", "EmptyState", "ErrorState", "Toast", "Pagination", "ExportButton", "ThemeToggle",
+              # earlier chart/analytics components stay available
+              "AudienceLineChart", "ViewingAreaChart", "ChannelBarChart", "MarketShareChart", "PopulationMap", "DemographicsChart",
+              "ViewingHeatmap", "SearchInput", "ErrorAlert", "Scatter", "BroadcasterCard"]
+
+
 def test_component_library_exports_every_required_component():
-    js = (WEB / "components.js").read_text()
-    exported = js[js.index("window.UI = {"):]
+    exported = "".join((WEB / f).read_text().split("window.UI = {")[-1] if f == "components.js" else (WEB / f).read_text().split("Object.assign(U, {")[-1]
+                       for f in ("components.js", "ui-extra.js", "ui-shell.js"))
     for name in COMPONENTS:
         assert re.search(rf"\b{name}\b", exported), name
 
 
+def test_design_tokens_match_the_specified_palette():
+    css = (WEB / "tokens.css").read_text()
+    light = css.split("[data-theme=dark]")[0]
+    dark = css.split("[data-theme=dark]")[1]
+    for token, lv, dv in [("background", "#F8FAFC", "#09090B"), ("surface", "#FFFFFF", "#18181B"), ("surface-2", "#F1F5F9", "#27272A"),
+                          ("primary", "#2563EB", "#60A5FA"), ("text", "#0F172A", "#FAFAFA"), ("text-2", "#64748B", "#A1A1AA"),
+                          ("border", "#E2E8F0", "#3F3F46"), ("success", "#16A34A", "#4ADE80"), ("warning", "#D97706", "#FBBF24"),
+                          ("error", "#DC2626", "#F87171"), ("info", "#0284C7", "#38BDF8")]:
+        assert re.search(rf"--{re.escape(token)}:{lv};", light), (token, lv)
+        assert re.search(rf"--{re.escape(token)}:{dv};", dark), (token, dv)
+    for name in ("--s1", "--r-md", "--e2", "--fs-md", "--font", "--mono", "--touch"):
+        assert name in css
+
+
+def test_component_css_uses_semantic_tokens_not_raw_colours():
+    css = (WEB / "shell.css").read_text()
+    raw = set(re.findall(r"#[0-9A-Fa-f]{3,8}\b", css))
+    assert raw <= {"#FFFFFF", "#09090B"}, raw      # white logo plate + text on the warning-coloured demo banner only
+
+
 def test_responsive_and_accessible_styles_present():
-    css = (WEB / "app.css").read_text()
-    assert "@media(max-width:860px)" in css and "prefers-reduced-motion" in css and ":focus-visible" in css
+    css = (WEB / "shell.css").read_text() + (WEB / "app.css").read_text()
+    for q in ("@media(min-width:768px)", "@media(min-width:1024px)", "@media(min-width:1440px)", "@media(max-width:639px)", "prefers-reduced-motion",
+              "forced-colors", ":focus-visible", "env(safe-area-inset-bottom)", "min-height:44px"):
+        assert q in css, q
     html = (WEB / "index.html").read_text()
-    assert 'name="viewport"' in html and 'class="skip"' in html and 'aria-label="Primary"' in html
+    assert 'name="viewport"' in html and "viewport-fit=cover" in html and 'class="skip"' in html
+    assert 'aria-label="Primary"' in html and 'id="bottom-nav"' in html and 'aria-label="Breadcrumb"' in html and 'role="banner"' in html
+    assert "theme-init.js" in html and html.index("theme-init.js") < html.index("tokens.css")   # no theme flash
+    assert "preconnect" not in html          # preconnect is blocked by the connect-src 'self' CSP and logs errors
+
+
+def test_referrer_policy_allows_the_logo_cdn_origin_check():
+    svc = None
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        svc, _ = make_service(Path(d))
+        r = TestClient(create_app(object(), svc)).get("/api/v1/health")
+    assert r.headers["referrer-policy"] == "strict-origin-when-cross-origin"
 
 
 def test_uk_boundaries_are_official_ons_with_attribution():

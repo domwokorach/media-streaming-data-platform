@@ -336,6 +336,33 @@ make lint               # or: python -m ruff check .
 make validate-products  # or: python -m catalog.validate product.yaml
 ```
 
+## Data providers and YouTube livestreams
+
+`GET /api/v1/providers` reports every source with one of eleven states (Connected, Connecting, Synchronising, API key required, Authentication failed,
+Rate limit exceeded, No active livestream, Licence required, Stale data, Provider disabled, Connection failed), a plain-language message, the last
+successful sync, the refresh frequency and the licence. The dashboard header, Overview and System Health show them, and an unavailable metric says *why*
+(for example "BARB is optional and disabled; a BARB licence is required for viewing figures") instead of a generic label.
+
+The **YouTube Live** page shows concurrent viewers of live streams on the five official UK news channels, with stored history for day, week, month,
+quarter and year views. These are platform-reported YouTube numbers: they are never added to, or compared with, UK television audience or BARB figures.
+Channel identity is verified (country must be GB) before any number is shown. Set `YOUTUBE_ENABLED=true` and `YOUTUBE_API_KEY` in the server environment;
+see [docs/deployment.md](docs/deployment.md) for polling modes and quota.
+
+## Dashboard UI
+
+The SPA in `dashboard/web/` has a token-based design system (light, dark, system), a responsive shell (drawer and bottom navigation on mobile,
+icon rail on tablet, collapsible sidebar on desktop), 33 reusable components, 23 views in three navigation groups, global search, a news page
+and optional broadcaster logos. See [UI-DESIGN-SYSTEM.md](UI-DESIGN-SYSTEM.md).
+
+```bash
+make dev                                   # dashboard + API on http://localhost:8000 (PORT=... to change; the Streamlit dashboard uses 8501, or 8051 if you start it there)
+node tests/js/charts.test.js               # component tests (jsdom)
+node tests/e2e/responsive.cjs --full --shots=docs/screenshots   # real-browser layout + axe checks (needs playwright, axe-core)
+```
+
+Optional settings: `NEWS_ENABLED` (default true), `BRANDFETCH_ENABLED` / `BRANDFETCH_CLIENT_ID` (logos; check broadcaster brand guidelines first),
+`GITHUB_REPOSITORY` (Deployment History).
+
 ## UK TV and streaming data (TVmaze)
 
 The platform also ingests the UK television and streaming schedule from the free [TVmaze API](https://www.tvmaze.com/api)
@@ -351,12 +378,12 @@ flowchart LR
   SCH[Vercel Cron · GitHub Actions · Cloud Scheduler] -->|authenticated refresh| API
 ```
 
-* **Dashboard** at `/` (local: `make dev` → <http://localhost:8000>; port 8051 stays the Streamlit event dashboard): Platform Overview, UK Television, Streaming Platforms, TV Schedule,
+* **Dashboard** at `/` (local: `make dev` → <http://localhost:8000>; the separate Streamlit event dashboard is <http://localhost:8501>, styled with the same tokens): Platform Overview, UK Television, Streaming Platforms, TV Schedule,
   Programme Catalogue, Audience Analytics, Data Ingestion, API Monitoring, Data Quality, System Health.
 * **API** under `/api/v1` with Swagger UI at `/docs`; see [docs/uk-tv-api.md](docs/uk-tv-api.md).
 * **Public and read-only.** Refreshing data and reading logs need an API key (operator/admin roles); with no key configured these fail closed.
 * **Ratings are not viewing figures.** TVmaze offers community ratings only. No audience counts are shown, and no estimated or
-  simulated figures are presented as official data. BARB, YouTube and Netflix providers are declared but disabled.
+  simulated figures are presented as official data. BARB is optional and disabled until you hold a licence; Netflix is a ranking source; YouTube livestream viewers are real but platform-reported and kept separate (see below).
 * Data attribution: *Data provided by TVmaze.com* (CC BY-SA 4.0).
 
 ```bash
@@ -383,7 +410,8 @@ UK Television, Streaming Platforms, TV Schedule, Programme Catalogue, Audience A
 | Schedules, channels, programmes | TVmaze | Live API metadata | Live, hourly |
 | Population by nation and age band | ONS mid-year estimates (OGL v3.0) | Official population statistics | Live, load via `population` refresh |
 | Netflix UK Top 10 | Netflix published TSV | Streaming popularity rankings | Live, weekly. Rankings, **not** viewers |
-| YouTube views / concurrent viewers | YouTube Data API | Streaming popularity rankings | Needs `YOUTUBE_API_KEY` + `YOUTUBE_VIDEO_IDS` |
+| YouTube livestream concurrent viewers | YouTube Data API v3 (BBC News, ITV News, Channel 4 News, 5 News, Sky News) | Platform-reported livestream viewers: **not UK TV audience** | Needs `YOUTUBE_ENABLED=true` + `YOUTUBE_API_KEY` (server-side only); polled every 60 s subject to quota |
+| YouTube video views | YouTube Data API | Streaming popularity rankings | Optional `YOUTUBE_VIDEO_IDS` |
 | Audience viewers, share, viewing hours, demographics, regions | BARB | Official audience measurement | **N/A until you import BARB data** (admin CSV import) or add a licensed adapter |
 | Demo audience figures | Deterministic generator | Synthetic demonstration data | Off. `DEMO_MODE_ENABLED=true` + the "Demo Mode" toggle; every view is bannered |
 

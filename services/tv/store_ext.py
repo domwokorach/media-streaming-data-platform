@@ -24,6 +24,24 @@ CREATE TABLE IF NOT EXISTS streaming_rankings (
     season_title TEXT, weeks_in_top10 INTEGER, source TEXT NOT NULL, ingested_at TEXT NOT NULL,
     PRIMARY KEY (week, country, category, rank, source));
 """
+SCHEMA += """
+CREATE TABLE IF NOT EXISTS provider_status (
+    provider_id TEXT PRIMARY KEY, state TEXT NOT NULL, message TEXT NOT NULL DEFAULT '',
+    last_attempt_at TEXT, last_success_at TEXT, last_error TEXT, published_at TEXT, details TEXT);
+CREATE TABLE IF NOT EXISTS youtube_channels (
+    key TEXT PRIMARY KEY, handle TEXT NOT NULL, channel_id TEXT, title TEXT, country TEXT, uploads_playlist TEXT,
+    verified INTEGER NOT NULL DEFAULT 0, note TEXT, resolved_at TEXT, last_discovery_at TEXT, last_search_at TEXT);
+CREATE TABLE IF NOT EXISTS youtube_streams (
+    video_id TEXT PRIMARY KEY, channel_key TEXT NOT NULL, title TEXT, state TEXT NOT NULL, viewers INTEGER,
+    started_at TEXT, scheduled_at TEXT, discovered_at TEXT NOT NULL, polled_at TEXT);
+CREATE TABLE IF NOT EXISTS youtube_live_samples (
+    sampled_at TEXT NOT NULL, channel_key TEXT NOT NULL, video_id TEXT NOT NULL, viewers INTEGER, title TEXT,
+    PRIMARY KEY (sampled_at, video_id));
+CREATE TABLE IF NOT EXISTS youtube_live_daily (
+    day TEXT NOT NULL, channel_key TEXT NOT NULL, peak_total INTEGER NOT NULL, sum_total INTEGER NOT NULL,
+    samples INTEGER NOT NULL, peak_at TEXT, PRIMARY KEY (day, channel_key));
+CREATE TABLE IF NOT EXISTS youtube_quota (day TEXT PRIMARY KEY, units INTEGER NOT NULL);
+"""
 AGE_BANDS = ["4-15", "16-24", "25-34", "35-44", "45-54", "55-64", "65+"]
 MEASURES = {"average_audience", "viewing_hours", "reach", "impressions", "video_views", "concurrent_viewers"}
 PERIODS = {"day", "week", "month", "quarter", "year"}
@@ -153,6 +171,12 @@ class Ext:
                          "MAX(e.country) AS country FROM tv_episodes e WHERE " + w +
                          " AND COALESCE(e.network, e.streaming_platform) IS NOT NULL GROUP BY 1 "
                          "ORDER BY broadcasts DESC, channel", p)
+
+    def distinct_programmes(self, rng: Range, channel_names: list[str]) -> int:
+        w, p = self._cond(rng)
+        marks = ",".join("?" for _ in channel_names)
+        return self._run("SELECT COUNT(DISTINCT e.programme_id) AS n FROM tv_episodes e WHERE " + w +  # nosec B608
+                         f" AND COALESCE(e.network, e.streaming_platform) IN ({marks})", [*p, *channel_names])[0]["n"]
 
     def hour_profile(self, rng: Range, channel_name=None, kind=None) -> list[dict]:
         w, p = self._cond(rng, channel_name, kind)

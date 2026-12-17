@@ -20,3 +20,9 @@ data-products/dbt_packages/
 
 .venv-*/
 !.env.example
+
+# Local tooling state and compiled files
+.vercel/
+*.pyc
+*.tfstate
+*.tfstate.*

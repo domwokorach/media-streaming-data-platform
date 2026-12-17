@@ -37,7 +37,11 @@ def create_app(publisher: Publisher | None = None, tv_service: TVService | None 
             app.state.publisher = SQLitePublisher(os.getenv("SQLITE_PATH", "var/events.db"))
         else:
             raise ValueError(f"unsupported EVENT_BACKEND: {backend}")
-        yield
+        app.state.tv.start_background()        # YouTube poller thread (local / Cloud Run; serverless polls on read)
+        try:
+            yield
+        finally:
+            app.state.tv.stop_background()
 
     app = FastAPI(title="Media Streaming Data Platform API", version="0.2.0", description=DESCRIPTION,
                   lifespan=lifespan)

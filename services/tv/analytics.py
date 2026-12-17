@@ -9,11 +9,13 @@ Rules enforced here:
   and a matching ONS population (same nation and age band) both exist.
 """
 import hashlib
+import time
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
 from . import periods
 from .periods import Range, pct_change
+from .providers import audience_reason
 from .store_ext import AGE_BANDS, Ext, slug
 from .timeutil import iso, utcnow
 
@@ -57,6 +59,28 @@ class Analytics:
         self.svc = service
         self.ext = Ext(service.store)
         self.tz = service.settings.timezone
+        self._pcache: tuple[float, list[dict]] | None = None
+
+    # -- meaningful "why is this N/A" messages -----------------------------------------------
+    def _providers(self) -> list[dict]:
+        if self._pcache and time.monotonic() - self._pcache[0] < 5:
+            return self._pcache[1]
+        built = self.svc.providers.build(self.svc)
+        self._pcache = (time.monotonic(), built)
+        return built
+
+    def reason(self, metric_id: str) -> str:
+        """Specific, truthful explanation for an unavailable metric, from the live provider states."""
+        prov = {p["id"]: p for p in self._providers()}
+        if metric_id == "uk_population":
+            return f"ONS population: {prov['ons']['message']}"
+        if metric_id == "population_reach":
+            return "Needs measured reach for the same nation and age band as the ONS population; none is available (no BARB data)."
+        if metric_id in ("api_availability", "ingestion_success"):
+            return f"TVmaze: {prov['tvmaze']['message']}"
+        if metric_id in ("tv_channels", "platforms", "programmes", "broadcasts", "freshness", "top_channel", "top_programme"):
+            return f"No schedule data for this selection. TVmaze: {prov['tvmaze']['message']}"
+        return audience_reason(list(prov.values()))
 
     # -- context --------------------------------------------------------------------------
     def frame(self, q: Q) -> tuple[Range, Range]:
@@ -106,8 +130,8 @@ class Analytics:
             return obs, CLS_DEMO, [self.prov("demo", "Platform demo generator", "Deterministic synthetic values",
                                              "On request", CLS_DEMO, iso(utcnow()), True,
                                              "Synthetic: not a measurement of any real audience")]
-        return [], CLS_NA, [self.prov("audience", "none connected", "No audience source supplied data", "n/a", CLS_NA,
-                                      None, False, "Import BARB data (admin) or enable a licensed provider")]
+        return [], CLS_NA, [self.prov("audience", "UK audience measurement", "No audience source supplied data", "n/a", CLS_NA,
+                                      None, False, audience_reason(self._providers()))]
 
     def demo_obs(self, q: Q, rng: Range) -> list[dict]:
         """Deterministic synthetic daily audience per discovered channel. Clearly labelled; never real."""
@@ -171,7 +195,35 @@ class Analytics:
                 "change_pct": pct_change(value, prev) if has and compare else None, "unit": unit,
                 "sparkline": spark if has else [], "source": source, "classification": cls if has else CLS_NA,
                 "updated_at": updated, "tooltip": note or label,
-                "display": "N/A" if not has else None}
+                "display": "N/A" if not has else None,
+                "reason": None if has else self.reason(id_)}
+
+    def operational_cards(self, q: Q, rng: Range) -> list[dict]:
+        """UK population (ONS), population reach (only for a matching nation + age band) and platform telemetry."""
+        pop_rows = self.ext.population(NATIONS[q.region][0] if q.region in NATIONS else UK[0])
+        total = next((r for r in pop_rows if r["age_group"] == "all"), None)
+        name = NATIONS[q.region][1] if q.region in NATIONS else UK[1]
+        reach = None
+        note = self.reach_note(q)
+        if note.get("available"):
+            reach = next((i for i in note["items"] if i["region"].lower() == name.lower() and i["age_group"] == (q.age_group or "all")), None)
+        req, runs = self.svc.store.request_stats(), self.svc.store.run_stats()
+        return [
+            self.metric("uk_population", f"{name} population", "public", total["value"] if total else None, None, "people", [],
+                        "Office for National Statistics", CLS_POP, total["fetched_at"] if total else None,
+                        (f"ONS mid-year estimate for {total['year']}; shown for its own reference year only" if total
+                         else "ONS population not loaded yet (run the population refresh)"), total is not None, False),
+            self.metric("population_reach", "Audience population reach", "donut_large", reach["reach_pct"] if reach else None, None, "%", [],
+                        reach["source"] if reach else "none", CLS_OFFICIAL if reach else CLS_NA, None,
+                        "Measured reach divided by the ONS population for the SAME nation and age band. N/A when no compatible measured reach exists; never estimated.",
+                        reach is not None, False),
+            self.metric("api_availability", "API availability", "cloud_done", req["availability"], None, "%", [],
+                        "Platform telemetry (TVmaze requests)", CLS_META, req["last_request_at"],
+                        "Share of recent upstream TVmaze requests that succeeded", req["availability"] is not None, False),
+            self.metric("ingestion_success", "Ingestion success rate", "task_alt", runs["success_rate"], None, "%", [],
+                        "Platform telemetry (ingestion runs)", CLS_META, None, "Share of recent ingestion runs that completed successfully",
+                        runs["success_rate"] is not None, False),
+        ]
 
     def overview(self, q: Q) -> dict:
         rng, prev = self.frame(q)
@@ -233,6 +285,7 @@ class Analytics:
             self.metric("freshness", "Data freshness", "update", fresh["age_seconds"], None, "seconds", [], "TVmaze",
                         CLS_META, fresh["last_successful_sync"], "Seconds since the last successful sync",
                         fresh["age_seconds"] is not None, False),
+            *self.operational_cards(q, rng),
         ]
         extra = {"scheduled_hours": round(t["minutes"] / 60, 1), "previous_scheduled_hours": round(pt["minutes"] / 60, 1),
                  "coverage": self.ext.date_coverage(), "genres": self.ext.genre_counts_range(rng)[:10],
@@ -366,21 +419,19 @@ class Analytics:
         return res
 
     # -- channels / platforms ----------------------------------------------------------------------
-    # Broadcaster-level domains for Brandfetch logos. A domain logo is the broadcaster's brand, NOT the individual
-    # channel's (BBC One, ITV2 ...), so only exact brand-prefix matches get one and the UI says so.
-    LOGO_DOMAINS = (("bbc", "bbc.co.uk"), ("itv", "itv.com"), ("channel 4", "channel4.com"), ("e4", "channel4.com"),
-                    ("more4", "channel4.com"), ("film4", "channel4.com"), ("channel 5", "channel5.com"), ("sky", "sky.com"))
-
     def logo_for(self, name: str) -> dict | None:
-        st = self.svc.settings
-        if not (st.brandfetch_enabled and st.brandfetch_client_id):
-            return None
-        low = name.lower().strip()
-        for prefix, domain in self.LOGO_DOMAINS:
-            if low == prefix or low.startswith(prefix + " ") or (prefix in ("bbc", "itv", "sky") and low.startswith(prefix)):
-                return {"url": f"{st.brandfetch_api_url}/{domain}?c={st.brandfetch_client_id}", "domain": domain,
-                        "scope": "broadcaster", "source": "Brandfetch"}
-        return None
+        from . import platform
+        b = platform.broadcaster_for(name)
+        return platform.logo(self.svc.settings, b["domain"]) if b else None
+
+    def broadcasters(self, q: Q) -> dict:
+        from . import platform
+        rng, prev = self.frame(q)
+        cards = platform.broadcaster_cards(self.svc, q, rng, prev, self)
+        return self.envelope(q, rng, prev, {"items": cards, "audience_available": False,
+                                            "note": "Broadcaster figures group the discovered channels; audience figures are N/A "
+                                                    "unless a real measurement source supplies them."},
+                             [self.schedule_prov(rng)])
 
     def channels(self, q: Q, kind="tv", search=None, sort="broadcasts") -> dict:
         rng, prev = self.frame(q)

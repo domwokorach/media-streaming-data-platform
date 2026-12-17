@@ -23,6 +23,10 @@ def _default_db() -> str:
     return "/tmp/events.db" if os.getenv("VERCEL") else "var/events.db"  # nosec B108 - Vercel scratch space
 
 
+def _serverless() -> bool:
+    return bool(os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME") or os.getenv("K_SERVICE") and os.getenv("YOUTUBE_SERVERLESS"))
+
+
 @dataclass(frozen=True)
 class Settings:
     tvmaze_url: str = "https://api.tvmaze.com"
@@ -46,12 +50,21 @@ class Settings:
     lazy_refresh: bool = True
     demo_mode_enabled: bool = False
     youtube_video_ids: tuple[str, ...] = ()
+    ons_enabled: bool = True
+    youtube_poll_seconds: int = 60              # livestream concurrent-viewer polling (floor 30 s)
+    youtube_daily_quota: int = 10_000           # Google's default Data API quota; polling pauses at 90 %
+    youtube_discovery_seconds: int = 300        # cheap discovery via each channel's uploads playlist (1 unit)
+    youtube_search_seconds: int = 10_800        # costly search.list discovery (100 units) for long-running streams
+    youtube_search_enabled: bool = True         # search.list costs 100 units; off by default on serverless (state is per-instance)
+    youtube_poll_background: bool = False       # background thread (local / Cloud Run); serverless polls on read instead
+    history_retention_days: int = 35            # raw livestream samples; daily roll-ups are kept indefinitely
     # Secrets come from the environment / a secrets manager only.
     admin_api_key: str = field(default="", repr=False)
     operator_api_key: str = field(default="", repr=False)
     cron_secret: str = field(default="", repr=False)
     youtube_api_key: str = field(default="", repr=False)
     brandfetch_enabled: bool = False
+    news_enabled: bool = True
     brandfetch_client_id: str = ""  # public by design (it appears in image URLs); not a secret
     brandfetch_api_url: str = "https://cdn.brandfetch.io"
 
@@ -80,8 +93,17 @@ class Settings:
             lazy_refresh=_bool("TV_LAZY_REFRESH", True),
             demo_mode_enabled=_bool("DEMO_MODE_ENABLED", False),
             youtube_video_ids=tuple(v.strip() for v in os.getenv("YOUTUBE_VIDEO_IDS", "").split(",") if v.strip()),
-            youtube_api_key=os.getenv("YOUTUBE_API_KEY", ""),
+            youtube_api_key=os.getenv("YOUTUBE_API_KEY", "").strip(),
+            ons_enabled=_bool("ONS_ENABLED", True),
+            youtube_poll_seconds=_int("YOUTUBE_REFRESH_INTERVAL", 60, 30),
+            youtube_daily_quota=_int("YOUTUBE_DAILY_QUOTA", 10_000, 100),
+            youtube_discovery_seconds=_int("YOUTUBE_DISCOVERY_INTERVAL", 300, 60),
+            youtube_search_seconds=_int("YOUTUBE_SEARCH_INTERVAL", 10_800, 600),
+            youtube_poll_background=_bool("YOUTUBE_POLL_BACKGROUND", not _serverless()),
+            youtube_search_enabled=_bool("YOUTUBE_SEARCH_DISCOVERY", not _serverless()),
+            history_retention_days=_int("HISTORY_RETENTION_DAYS", 35, 7),
             brandfetch_enabled=_bool("BRANDFETCH_ENABLED", False),
+            news_enabled=_bool("NEWS_ENABLED", True),
             brandfetch_client_id=os.getenv("BRANDFETCH_CLIENT_ID", "").strip(),
             brandfetch_api_url=os.getenv("BRANDFETCH_API_URL", "https://cdn.brandfetch.io").rstrip("/"),
             admin_api_key=os.getenv("ADMIN_API_KEY", ""),

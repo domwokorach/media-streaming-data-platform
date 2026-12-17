@@ -8,7 +8,7 @@ variable "tv_ingestion_schedule" {
 }
 
 locals {
-  tv_secrets = toset(["tv-admin-api-key", "tv-operator-api-key", "tv-cron-secret"])
+  tv_secrets = toset(["tv-admin-api-key", "tv-operator-api-key", "tv-cron-secret", "tv-youtube-api-key"])
   tv_programme_schema = [
     for name, type in {
       programme_id = "INTEGER", name = "STRING", network = "STRING", streaming_platform = "STRING",

@@ -1,3 +1,4 @@
+from pathlib import Path
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -56,3 +57,26 @@ def test_api_liveness_unavailable(monkeypatch):
         raise OSError("connection refused")
     monkeypatch.setattr("dashboard.queries.urlopen", unavailable)
     assert api_healthy("http://127.0.0.1:8000") is False
+
+
+def test_streamlit_theme_matches_web_design_tokens():
+    import re
+    import tomllib
+
+    root = Path(__file__).resolve().parents[1]
+    theme = tomllib.loads((root / ".streamlit" / "config.toml").read_text())["theme"]
+    css = (root / "dashboard" / "web" / "tokens.css").read_text()
+    light, dark = css.split("[data-theme=dark]")[0], css.split("[data-theme=dark]")[1]
+    for mode, tokens in (("light", light), ("dark", dark)):
+        for key, token in (("backgroundColor", "background"), ("secondaryBackgroundColor", "surface"), ("primaryColor", "primary"),
+                           ("textColor", "text"), ("borderColor", "border")):
+            assert re.search(rf"--{token}:{theme[mode][key]};", tokens, re.I), (mode, key)
+    assert "COPY .streamlit" in (root / "Dockerfile.dashboard").read_text()      # the theme must ship in the image
+
+
+def test_streamlit_style_keeps_icon_font_and_is_static_css():
+    from dashboard import style
+
+    assert "stIconMaterial" in style.CSS and "Material Symbols" in style.CSS      # otherwise icons render as ligature words
+    assert "Inter" in style.CSS and "Roboto Mono" in style.CSS
+    assert "{" not in style.source.__doc__ and "<script" not in style.CSS.lower()

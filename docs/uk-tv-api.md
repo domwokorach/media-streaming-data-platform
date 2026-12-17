@@ -37,6 +37,16 @@ platform never invents data.
 | POST | `/api/v1/ingestion/refresh?mode=incremental\|full` | **operator, admin** | Trigger an ingestion run |
 | GET | `/api/v1/ingestion/cron` | **operator, admin, cron secret** | Vercel Cron variant (GET) |
 | GET | `/api/v1/admin/logs` | **admin** | Recent structured logs |
+| GET | `/api/v1/providers` | public | Status of TVmaze, ONS, YouTube, BARB and Netflix: one of 11 states, a plain-language message, last success, refresh frequency, source, licence |
+| GET | `/api/v1/analytics/youtube/live` | public | Concurrent livestream viewers for BBC News, ITV News, Channel 4 News, 5 News and Sky News (platform-reported; not UK TV audience), quota use, per-stream detail |
+| GET | `/api/v1/analytics/youtube/history` | public | Stored daily roll-ups aggregated to `granularity` = day, week, month, quarter or year (`start_date`, `end_date`, `channel`); empty periods stay empty |
+| POST | `/api/v1/ingestion/youtube/poll` | **operator, admin** | Poll YouTube now (ignores the local quota pause) |
+| GET | `/api/v1/news` | public | RSS headlines (BBC, Sky, Channel 4). Filters: `publisher`, `category`, `limit`, `offset`. 404 when `NEWS_ENABLED=false` |
+| GET | `/api/v1/tv/brands` | public | Channel to broadcaster-logo mapping (empty unless `BRANDFETCH_ENABLED`) |
+| GET | `/api/v1/analytics/broadcasters` | public | BBC / ITV / Channel 4 / Channel 5 / Sky cards: channels, programmes, broadcasts, N/A audience |
+| GET | `/api/v1/platform/info` · `/platform/catalogue` | public | Runtime info; counts per stored dataset |
+| GET | `/api/v1/platform/deployments` | **operator, admin** | Deployment history from GitHub (`GITHUB_REPOSITORY`) |
+| GET | `/api/v1/platform/infrastructure` | **admin** | Configuration presence (booleans only, never secret values) |
 
 Set `DASHBOARD_PUBLIC=false` to require an API key for every endpoint above except health/readiness.
 
