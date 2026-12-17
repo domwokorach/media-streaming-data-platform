@@ -1,0 +1,27 @@
+// Renders every dashboard section in jsdom against a running server and fails on errors/empty views.
+// Usage: npm i --no-save jsdom && node tests/js/smoke.js http://127.0.0.1:8051
+const { JSDOM } = require('jsdom');
+const fs = require('fs');
+const path = require('path');
+const base = process.argv[2] || 'http://127.0.0.1:8051';
+const web = path.join(__dirname, '..', '..', 'dashboard', 'web');
+const SECTIONS = ['overview', 'uk-tv', 'streaming', 'schedule', 'catalogue', 'audience', 'ingestion', 'monitoring', 'quality', 'health'];
+(async () => {
+  const html = fs.readFileSync(path.join(web, 'index.html'), 'utf8').replace(/<script src[^>]*><\/script>/, '').replace(/<link[^>]*>/g, '');
+  const dom = new JSDOM(html, { url: base + '/', runScripts: 'outside-only', pretendToBeVisual: true });
+  const w = dom.window; const errors = [];
+  w.fetch = (u, o) => fetch(base + u, o); w.matchMedia = () => ({ matches: false }); w.scrollTo = () => {};
+  w.addEventListener('error', (e) => errors.push(e.message));
+  w.eval(fs.readFileSync(path.join(web, 'app.js'), 'utf8'));
+  let failed = false;
+  for (const s of SECTIONS) {
+    w.location.hash = '#/' + s;
+    await new Promise((r) => setTimeout(r, 3000));
+    const main = w.document.querySelector('#main');
+    const ok = main.children.length > 0 && main.querySelectorAll('.skel').length === 0;
+    console.log(`${ok ? 'PASS' : 'FAIL'} ${s}`); failed ||= !ok;
+  }
+  const toasts = [...w.document.querySelectorAll('.toast')].map((t) => t.textContent);
+  if (toasts.length || errors.length) { console.log('FAIL toasts/errors', toasts, errors); failed = true; }
+  process.exit(failed ? 1 : 0);
+})();

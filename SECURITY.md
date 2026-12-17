@@ -51,6 +51,27 @@ Please include the affected component, version or commit, reproduction steps and
 | Container security | `python:*-slim` base images, non-root user UID 10001, no secrets at build time, `.dockerignore` excludes local data, state and `.env` files. | Implemented and verified (CI builds) |
 | Infrastructure security | Uniform bucket-level access and enforced public access prevention on the staging bucket; BigQuery deletion protection; retention limits. | Configured |
 
+## UK TV API and dashboard security
+
+| Control | Implementation | Verified by |
+| --- | --- | --- |
+| Authentication | API key (`X-API-Key` / Bearer), constant-time comparison; keys only from environment / secrets manager | `tests/test_tv_api.py` |
+| Authorisation (RBAC) | `public` < `operator` (refresh) < `admin` (logs); cron secret = operator only | roles tests |
+| Fail closed | No configured key means 401 for protected routes; `ADMIN_AUTH_REQUIRED=false` is ignored in production (`VERCEL_ENV=production`, Cloud Run) | auth-bypass test |
+| Public read-only | Dashboard and read endpoints expose no write path and no secrets; `DASHBOARD_PUBLIC=false` requires a key | tests |
+| Rate limiting | Per-client sliding window (120/min), writes 10/min, 10 failed auth/min. Per-instance on serverless; add a shared limiter (e.g. Cloud Armor) for strict guarantees | rate-limit tests |
+| Input validation | Typed/bounded query parameters (422 on bad input); parameterised SQL with escaped `LIKE`; Pydantic validation of upstream data | injection/validation tests |
+| Output safety | Summaries stored as plain text; SPA never uses `innerHTML`; image/link URLs must be `https` | `test_dashboard_never_injects_raw_html` |
+| Headers | CSP, `nosniff`, `X-Frame-Options: DENY`, HSTS, `Referrer-Policy: no-referrer`, request id | header test |
+| CORS | Same-origin by default; explicit allow-list via `CORS_ORIGINS` | CORS test |
+| Logging | Structured JSON; secret-looking values redacted; logs readable only by admin | log redaction test |
+| Secrets | `.env` ignored; `.env.example` has empty placeholders; Terraform creates secret containers only; pattern scan in tests | `test_no_credentials_committed` |
+| Dependencies / SAST | `pip-audit`, `bandit`, CodeQL, Dependabot (`security.yml`, `dependabot.yml`) | CI |
+| Least privilege | Job service account limited to the `tv` dataset and BigQuery jobs; scheduler can only run that job; container runs non-root | `infrastructure/tv.tf` |
+
+Residual risks: in-memory rate limits and caches are per instance; the shared API keys are bearer secrets (rotate on exposure; no per-user
+identity or audit trail); TVmaze content is third-party and is escaped/validated but not otherwise vetted.
+
 ## Credential management
 
 **Never commit** any of the following:

@@ -1,0 +1,33 @@
+name: Security
+on:
+  push:
+    branches: [master]
+  pull_request:
+  schedule:
+    - cron: '23 5 * * 1'
+permissions:
+  contents: read
+  security-events: write
+jobs:
+  dependencies-and-static-analysis:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -e '.[dev]'
+      - name: Dependency vulnerability scan
+        run: pip-audit --strict --skip-editable
+      - name: Static security analysis (bandit)
+        run: bandit -q -r services pipelines -ll
+      - name: Secret pattern scan
+        run: python -m pytest tests/test_tv_dashboard_and_deploy.py -k credentials
+  codeql:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: python,javascript
+      - uses: github/codeql-action/analyze@v3

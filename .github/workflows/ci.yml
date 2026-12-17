@@ -16,6 +16,24 @@ jobs:
       - run: make lint test demo validate-products
       - run: docker build -t media-platform:ci .
       - run: docker build -f Dockerfile.dashboard -t media-platform-dashboard:ci .
+  dashboard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pip install -e '.[dev]'
+      - run: node --check dashboard/web/app.js
+      - name: Render every dashboard section against a live API (TVmaze reachable)
+        run: |
+          SQLITE_PATH=/tmp/ci.db python -m uvicorn services.ingestion.main:app --port 8051 &
+          for i in $(seq 1 20); do curl -fs localhost:8051/api/v1/health && break; sleep 1; done
+          npm i --no-save jsdom
+          node tests/js/smoke.js http://127.0.0.1:8051
   terraform:
     runs-on: ubuntu-latest
     defaults:

@@ -1,0 +1,78 @@
+"""Runtime configuration read from environment variables (never from files in the repo)."""
+import os
+from dataclasses import dataclass, field
+
+
+def _bool(name: str, default: bool) -> bool:
+    value = os.getenv(name)
+    return default if value is None else value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _int(name: str, default: int, minimum: int = 0) -> int:
+    try:
+        return max(minimum, int(os.getenv(name, default)))
+    except ValueError:
+        return default
+
+
+def _default_db() -> str:
+    explicit = os.getenv("SQLITE_PATH")
+    if explicit:
+        return explicit
+    # Vercel's filesystem is read-only except /tmp (ephemeral, per instance).
+    return "/tmp/events.db" if os.getenv("VERCEL") else "var/events.db"  # nosec B108 - Vercel scratch space
+
+
+@dataclass(frozen=True)
+class Settings:
+    tvmaze_url: str = "https://api.tvmaze.com"
+    country: str = "GB"
+    tvmaze_enabled: bool = True
+    refresh_interval: int = 3600
+    request_timeout: int = 30
+    max_retries: int = 3
+    cache_ttl: int = 3600
+    timezone: str = "Europe/London"
+    dashboard_public: bool = True
+    admin_auth_required: bool = True
+    barb_enabled: bool = False
+    youtube_enabled: bool = False
+    netflix_enabled: bool = False
+    db_path: str = "var/events.db"
+    rate_limit_per_minute: int = 120
+    upstream_requests_per_10s: int = 15
+    cors_origins: tuple[str, ...] = ()
+    bigquery_dataset: str = ""
+    lazy_refresh: bool = True
+    # Secrets come from the environment / a secrets manager only.
+    admin_api_key: str = field(default="", repr=False)
+    operator_api_key: str = field(default="", repr=False)
+    cron_secret: str = field(default="", repr=False)
+
+    @classmethod
+    def from_env(cls) -> "Settings":
+        origins = tuple(o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip())
+        return cls(
+            tvmaze_url=os.getenv("TVMAZE_API_URL", cls.tvmaze_url).rstrip("/"),
+            country=os.getenv("TVMAZE_COUNTRY", cls.country).upper(),
+            tvmaze_enabled=_bool("TVMAZE_ENABLED", True),
+            refresh_interval=_int("TVMAZE_REFRESH_INTERVAL", 3600, 60),
+            request_timeout=_int("API_REQUEST_TIMEOUT", 30, 1),
+            max_retries=_int("API_MAX_RETRIES", 3),
+            cache_ttl=_int("API_CACHE_TTL", 3600),
+            timezone=os.getenv("APP_TIMEZONE", cls.timezone),
+            dashboard_public=_bool("DASHBOARD_PUBLIC", True),
+            admin_auth_required=_bool("ADMIN_AUTH_REQUIRED", True),
+            barb_enabled=_bool("BARB_ENABLED", False),
+            youtube_enabled=_bool("YOUTUBE_ENABLED", False),
+            netflix_enabled=_bool("NETFLIX_ENABLED", False),
+            db_path=_default_db(),
+            rate_limit_per_minute=_int("RATE_LIMIT_PER_MINUTE", 120, 1),
+            upstream_requests_per_10s=_int("TVMAZE_RATE_LIMIT_PER_10S", 15, 1),
+            cors_origins=origins,
+            bigquery_dataset=os.getenv("BIGQUERY_TV_DATASET", ""),
+            lazy_refresh=_bool("TV_LAZY_REFRESH", True),
+            admin_api_key=os.getenv("ADMIN_API_KEY", ""),
+            operator_api_key=os.getenv("OPERATOR_API_KEY", ""),
+            cron_secret=os.getenv("CRON_SECRET", ""),
+        )

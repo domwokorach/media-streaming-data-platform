@@ -4,6 +4,7 @@ WORKDIR /app
 COPY pyproject.toml ./
 COPY services ./services
 COPY pipelines ./pipelines
+COPY dashboard/web ./dashboard/web
 RUN pip install --no-cache-dir '.[cloud]' && useradd --create-home --uid 10001 appuser && mkdir -p /app/var && chown appuser:appuser /app/var
 USER appuser
 EXPOSE 8080

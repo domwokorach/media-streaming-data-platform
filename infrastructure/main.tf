@@ -3,7 +3,8 @@ locals {
     "artifactregistry.googleapis.com", "bigquery.googleapis.com", "compute.googleapis.com",
     "dataflow.googleapis.com", "iam.googleapis.com", "logging.googleapis.com",
     "monitoring.googleapis.com", "pubsub.googleapis.com", "run.googleapis.com",
-    "storage.googleapis.com", "cloudresourcemanager.googleapis.com"
+    "storage.googleapis.com", "cloudresourcemanager.googleapis.com",
+    "cloudscheduler.googleapis.com", "secretmanager.googleapis.com"
   ])
   event_fields = [
     { name = "event_id", type = "STRING", mode = "REQUIRED" },

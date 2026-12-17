@@ -22,6 +22,7 @@ A cloud-native, event-driven, containerised data platform for synthetic media st
 - [System architecture](#system-architecture)
 - [Repository structure](#repository-structure)
 - [Getting started](#getting-started)
+- [UK TV and streaming data (TVmaze)](#uk-tv-and-streaming-data-tvmaze)
 - [Application endpoints](#application-endpoints)
 - [Docker containerisation](#docker-containerisation)
 - [GitHub Container Registry](#github-container-registry)
@@ -334,6 +335,41 @@ make test               # or: python -m pytest
 make lint               # or: python -m ruff check .
 make validate-products  # or: python -m catalog.validate product.yaml
 ```
+
+## UK TV and streaming data (TVmaze)
+
+The platform also ingests the UK television and streaming schedule from the free [TVmaze API](https://www.tvmaze.com/api)
+(no credentials) and serves it through a read-only dashboard and a versioned REST API.
+
+```mermaid
+flowchart LR
+  TVM[TVmaze API] -->|retry, backoff, throttle| ING[Ingestion pipeline<br/>validate · normalise · dedupe]
+  ING --> DB[(SQLite store<br/>UTC timestamps)]
+  ING -.optional.-> BQ[(BigQuery)]
+  DB --> API[FastAPI /api/v1]
+  API --> UI[Dashboard SPA<br/>10 sections · dark/light]
+  SCH[Vercel Cron · GitHub Actions · Cloud Scheduler] -->|authenticated refresh| API
+```
+
+* **Dashboard** at `/` (local: <http://localhost:8051>): Platform Overview, UK Television, Streaming Platforms, TV Schedule,
+  Programme Catalogue, Audience Analytics, Data Ingestion, API Monitoring, Data Quality, System Health.
+* **API** under `/api/v1` with Swagger UI at `/docs`; see [docs/uk-tv-api.md](docs/uk-tv-api.md).
+* **Public and read-only.** Refreshing data and reading logs need an API key (operator/admin roles); with no key configured these fail closed.
+* **Ratings are not viewing figures.** TVmaze offers community ratings only. No audience counts are shown, and no estimated or
+  simulated figures are presented as official data. BARB, YouTube and Netflix providers are declared but disabled.
+* Data attribution: *Data provided by TVmaze.com* (CC BY-SA 4.0).
+
+```bash
+pip install -e '.[dev]'
+export ADMIN_API_KEY=$(python -c "import secrets; print(secrets.token_urlsafe(32))")
+make dev                     # dashboard + API on http://localhost:8051
+make tv-refresh              # ingest from TVmaze via the CLI
+curl localhost:8051/api/v1/tv/schedule?limit=3
+curl -X POST -H "X-API-Key: $ADMIN_API_KEY" localhost:8051/api/v1/ingestion/refresh
+```
+
+Configuration is in [.env.example](.env.example); deployment (Vercel, Docker, Terraform, scheduling) is in
+[docs/deployment.md](docs/deployment.md). The earlier synthetic-event snapshot page remains available at `/snapshot`.
 
 ## Application endpoints
 
@@ -679,8 +715,9 @@ Symptoms include `Billing account for project ... is not found` or `billing must
 - [LICENSE](LICENSE) (canonical) and [LICENSE.md](LICENSE.md)
 - Architecture decision records: [0001 managed services](docs/adr/0001-managed-services.md), [0002 at-least-once delivery](docs/adr/0002-at-least-once.md)
 - Operational runbooks: [Pub/Sub backlog](docs/runbooks/backlog.md), [teardown](docs/runbooks/teardown.md)
-- Deployment documentation: [Google Cloud deployment](#google-cloud-deployment)
+- Deployment documentation: [Google Cloud deployment](#google-cloud-deployment) and [docs/deployment.md](docs/deployment.md)
 - [Verification record](docs/verification.md)
+- UK TV and streaming: [API reference](docs/uk-tv-api.md) and [deployment guide](docs/deployment.md)
 - [Observability and SLOs](monitoring/README.md) and the [dashboard guide](dashboard/README.md)
 
 ## Licence

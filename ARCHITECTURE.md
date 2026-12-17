@@ -371,6 +371,48 @@ flowchart LR
 | Deployment approval | Manual review of `terraform plan` output | Manual process |
 | Cloud deployment | Manual `terraform apply` | Not automated (deliberate) |
 
+## UK TV and streaming architecture
+
+```mermaid
+flowchart TB
+  subgraph Sources
+    TVM[TVmaze REST API]
+    AUD[Planned audience providers<br/>BARB · YouTube · Netflix Top 10<br/>disabled, unimplemented]
+  end
+  subgraph App[FastAPI app - services/ingestion/main.py]
+    MW[Middleware: rate limit · security headers · request id · CORS]
+    R[Router /api/v1 - services/tv/api.py]
+    SVC[TVService: read-through refresh · TTL cache · stale fallback]
+    PIPE[Pipeline: Pydantic validate · transform · dedupe · incremental]
+    CL[TVmazeClient: throttle · exponential backoff · Retry-After]
+  end
+  TVM --> CL --> PIPE --> ST[(SQLite store)]
+  PIPE -.optional.-> BQ[(BigQuery tv dataset)]
+  R --> SVC --> ST
+  SVC --> CL
+  MW --> R
+  UI[Dashboard SPA /assets] --> R
+  SCH[Cron / Actions / Cloud Scheduler] -->|key or cron secret| R
+  AUD -.-> SVC
+```
+
+Key decisions:
+
+* **Serverless-safe ingestion.** No background threads. Refresh runs (a) when triggered by an external scheduler through an
+  authenticated endpoint or the CLI (`python -m services.tv.cli refresh`, used by the Cloud Run Job) and (b) lazily on read when
+  data is older than the refresh interval, with a retry cooldown so a failing upstream is not hammered.
+* **Resilience.** Retries on network errors, HTTP 429 (honouring `Retry-After`) and 5xx with capped exponential backoff and jitter; an
+  outgoing token-bucket style throttle keeps requests within TVmaze limits; on total failure the last stored data keeps being served and
+  the run is recorded as `failed` with `served_from_cache`.
+* **Idempotency and de-duplication.** `programme_id` / `episode_id` are primary keys and every write is an upsert; duplicates inside a
+  fetch are counted and skipped; BigQuery views keep the newest row per id.
+* **Time.** Ingestion and broadcast instants are stored in UTC; `broadcast_date` / `broadcast_time` are pre-converted to `APP_TIMEZONE`
+  (Europe/London, DST-aware) so range filters match what viewers see.
+* **Honest data model.** Missing fields stay `NULL`. Ratings (community score) and audience viewing figures are different datasets; the
+  audience provider registry labels source, measurement type, refresh frequency, classification and licence for each.
+* **Frontend.** A dependency-free SPA (`dashboard/web`) renders only through DOM text nodes, so upstream text cannot inject markup; the CSP
+  forbids inline scripts and restricts images to `static.tvmaze.com`.
+
 ## Security architecture
 
 This is a summary; [SECURITY.md](SECURITY.md) has the full policy and threat model.

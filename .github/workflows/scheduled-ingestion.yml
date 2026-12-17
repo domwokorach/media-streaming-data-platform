@@ -1,0 +1,26 @@
+name: Scheduled TV ingestion
+# Vercel serverless functions cannot run background jobs, and Vercel Hobby crons run at most daily.
+# This hourly workflow calls the protected refresh endpoint of the deployed app.
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tv-ingestion
+  cancel-in-progress: false
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger refresh
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          OPERATOR_API_KEY: ${{ secrets.OPERATOR_API_KEY }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$OPERATOR_API_KEY" ]; then
+            echo "APP_URL / OPERATOR_API_KEY repository secrets are not configured; skipping."; exit 0
+          fi
+          curl --fail-with-body --silent --show-error --max-time 120 --retry 3 --retry-delay 10 \
+            -X POST -H "X-API-Key: $OPERATOR_API_KEY" "$APP_URL/api/v1/ingestion/refresh"

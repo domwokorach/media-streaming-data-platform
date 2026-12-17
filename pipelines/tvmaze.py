@@ -36,7 +36,7 @@ def config() -> dict:
 def fetch_schedule(base_url: str, country: str, date: str | None = None, timeout: int = 20) -> list[dict]:
     query = {"country": country} | ({"date": date} if date else {})
     request = Request(f"{base_url}/schedule?{urlencode(query)}", headers={"User-Agent": "media-streaming-data-platform"})
-    with urlopen(request, timeout=timeout) as response:  # noqa: S310 - fixed https base URL from config
+    with urlopen(request, timeout=timeout) as response:  # noqa: S310  # nosec B310 - fixed https base URL from config
         data = json.load(response)
     if not isinstance(data, list):
         raise ValueError("unexpected TVmaze response shape")
