@@ -15,7 +15,7 @@ make test lint                  # quality gates
 Without keys configured, protected endpoints return 401. For throw-away local work only, set
 `ADMIN_AUTH_REQUIRED=false`; this is ignored when `VERCEL_ENV=production` or on Cloud Run (`K_SERVICE`).
 
-The Streamlit dashboard for the synthetic event stream is unchanged. If you run it on port 8051
+The Streamlit dashboard for the synthetic event stream keeps its behaviour and now shares the web dashboard's design tokens (`.streamlit/config.toml`, `dashboard/style.py`). If you run it on port 8051 or 8501
 (`streamlit run dashboard/app.py --server.port 8051`) it keeps that port; the TV dashboard defaults to 8000 so the two do not collide.
 The container image serves the TV dashboard on its `PORT` (8080).
 

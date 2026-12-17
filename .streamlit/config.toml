@@ -1,0 +1,24 @@
+# Streamlit theme matching the web dashboard design tokens (dashboard/web/tokens.css; see UI-DESIGN-SYSTEM.md).
+# Streamlit follows the visitor's system theme and offers a Light/Dark choice in its own menu.
+[theme]
+base = "light"
+primaryColor = "#2563EB"
+font = "sans-serif"
+baseRadius = "8px"
+
+[theme.light]
+primaryColor = "#2563EB"
+backgroundColor = "#F8FAFC"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#0F172A"
+borderColor = "#E2E8F0"
+
+[theme.dark]
+primaryColor = "#60A5FA"
+backgroundColor = "#09090B"
+secondaryBackgroundColor = "#18181B"
+textColor = "#FAFAFA"
+borderColor = "#3F3F46"
+
+[browser]
+gatherUsageStats = false

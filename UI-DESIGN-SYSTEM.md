@@ -1,7 +1,7 @@
 # UI design system
 
 The dashboard (`dashboard/web/`) is a dependency-free single-page app: plain JavaScript, DOM and SVG, served by FastAPI at `/`.
-Streamlit (`dashboard/app.py`, port 8051) is a separate, untouched app. The SPA was not migrated to another framework: it has no
+Streamlit (`dashboard/app.py`, port 8501 by default) is a separate app. Its behaviour is unchanged, but it shares the design tokens: the palette lives in `.streamlit/config.toml` (light and dark), and `dashboard/style.py` adds Inter, Roboto Mono, card-style metrics, sidebar branding and source badges. Restart Streamlit after pulling, because theme settings are read at startup. The SPA was not migrated to another framework: it has no
 build step, which suits Vercel and keeps the CSP strict (`script-src 'self'`, no inline script, no `innerHTML`; a test enforces this).
 
 Inspiration: Material Design 3 (tokens, state layers, Material Symbols), Vercel and Linear (quiet surfaces, hairline borders, dense tables).

@@ -7,16 +7,20 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
+from dashboard import style
 from dashboard.queries import api_healthy, filters, snapshot, tv_schedule
 
 ROOT = Path(__file__).resolve().parents[1]
 DB = os.getenv("SQLITE_PATH", str(ROOT / "var" / "events.db"))
 API = os.getenv("DASHBOARD_API_URL", "http://127.0.0.1:8000")
 
-st.set_page_config(page_title="Media Streaming | Audience Analytics", page_icon="📊", layout="wide")
+st.set_page_config(page_title="Media Streaming | Audience Analytics", page_icon=":material/monitoring:", layout="wide")
+style.apply()
+COLOR = style.accent()
 st.title("Media Streaming Data Platform")
 st.caption("Audience analytics & platform operations · synthetic data · local SQLite environment")
 with st.sidebar:
+    style.brand()
     st.header("Dashboard controls")
     auto = st.checkbox("Auto-refresh every 5 seconds", value=False)
     st.button("Refresh now", use_container_width=True)
@@ -39,7 +43,8 @@ def render_dashboard():
         st.error(f"Unable to read the local database: {exc}")
         return
 
-    st.subheader("Audience overview")
+    st.subheader(":material/monitoring: Audience overview")
+    style.source("Local SQLite", "Synthetic demonstration data")
     a, b, c, d, e = st.columns(5)
     a.metric("Processed events", f"{data['events']:,}")
     b.metric("Unique viewers", f"{data['viewers']:,}", help="Distinct viewer IDs with playback_started events in the selected data.")
@@ -53,26 +58,26 @@ def render_dashboard():
     elif not data["events"]:
         st.info("No processed events match these filters. Generate and process events, or select all regions and devices.")
     else:
-        st.subheader("Audience activity")
+        st.subheader(":material/bar_chart: Audience activity")
         left, right = st.columns(2)
         with left:
             st.markdown("**Programme popularity — unique viewers**")
             programmes = pd.DataFrame(data["programmes"])
-            st.bar_chart(programmes, x="programme", y="viewers")
+            st.bar_chart(programmes, x="programme", y="viewers", color=COLOR)
         with right:
             st.markdown("**Events by device**")
-            st.bar_chart(pd.DataFrame(data["devices"]), x="category", y="events")
+            st.bar_chart(pd.DataFrame(data["devices"]), x="category", y="events", color=COLOR)
         left, right = st.columns(2)
         with left:
             st.markdown("**Events by region**")
-            st.bar_chart(pd.DataFrame(data["regions"]), x="category", y="events")
+            st.bar_chart(pd.DataFrame(data["regions"]), x="category", y="events", color=COLOR)
         with right:
             st.markdown("**Event activity by UTC minute**")
             timeline = pd.DataFrame(data["timeline"])
             timeline["minute"] = pd.to_datetime(timeline["minute"], utc=True)
-            st.bar_chart(timeline, x="minute", y="events")
+            st.bar_chart(timeline, x="minute", y="events", color=COLOR)
             st.caption("Last 60 populated minute buckets; empty minutes are omitted.")
-        st.subheader("Programme analytics")
+        st.subheader(":material/table_chart: Programme analytics")
         table = programmes.assign(watch_hours=(programmes["watch_seconds"] / 3600).round(2))
         st.dataframe(table[["programme", "viewers", "events", "watch_hours"]], hide_index=True, use_container_width=True)
         st.download_button("Download programme analytics (CSV)", table.to_csv(index=False), "programme-analytics.csv", "text/csv")
@@ -80,7 +85,8 @@ def render_dashboard():
             st.dataframe(pd.DataFrame(data["recent"]), hide_index=True, use_container_width=True)
 
     st.divider()
-    st.subheader("UK TV schedule (TVmaze)")
+    st.subheader(":material/live_tv: UK TV schedule (TVmaze)")
+    style.source("TVmaze", "Live API metadata")
     tv = tv_schedule(DB)
     if not tv["ready"] or not tv["rows"]:
         st.info("No UK schedule loaded yet. Run `make tvmaze` to fetch today's schedule from TVmaze.")
@@ -92,18 +98,18 @@ def render_dashboard():
         left, right = st.columns(2)
         with left:
             st.markdown("**Broadcasts by channel**")
-            st.bar_chart(pd.DataFrame(tv["channels"]), x="channel", y="broadcasts")
+            st.bar_chart(pd.DataFrame(tv["channels"]), x="channel", y="broadcasts", color=COLOR)
         with right:
             st.markdown("**Broadcasts by genre**")
             if tv["genres"]:
-                st.bar_chart(pd.DataFrame(tv["genres"]), x="genre", y="broadcasts")
+                st.bar_chart(pd.DataFrame(tv["genres"]), x="genre", y="broadcasts", color=COLOR)
             else:
                 st.caption("No genre data in this schedule.")
         st.dataframe(pd.DataFrame(tv["rows"]), hide_index=True, use_container_width=True)
         st.caption("TVmaze supplies schedules and metadata only. Ratings are not audience viewing figures.")
 
     st.divider()
-    st.subheader("Platform operations")
+    st.subheader(":material/health_and_safety: Platform operations")
     a, b, c, d = st.columns(4)
     a.metric("API liveness", "Reachable" if api_healthy(API) else "Unavailable")
     b.metric("Pending events", f"{data['pending']:,}" if data["ready"] else "—")

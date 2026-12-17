@@ -343,7 +343,7 @@ icon rail on tablet, collapsible sidebar on desktop), 33 reusable components, 23
 and optional broadcaster logos. See [UI-DESIGN-SYSTEM.md](UI-DESIGN-SYSTEM.md).
 
 ```bash
-make dev                                   # dashboard + API on http://localhost:8000 (PORT=... to change; 8051 is the Streamlit app)
+make dev                                   # dashboard + API on http://localhost:8000 (PORT=... to change; the Streamlit dashboard uses 8501, or 8051 if you start it there)
 node tests/js/charts.test.js               # component tests (jsdom)
 node tests/e2e/responsive.cjs --full --shots=docs/screenshots   # real-browser layout + axe checks (needs playwright, axe-core)
 ```
@@ -366,7 +366,7 @@ flowchart LR
   SCH[Vercel Cron · GitHub Actions · Cloud Scheduler] -->|authenticated refresh| API
 ```
 
-* **Dashboard** at `/` (local: `make dev` → <http://localhost:8000>; port 8051 stays the Streamlit event dashboard): Platform Overview, UK Television, Streaming Platforms, TV Schedule,
+* **Dashboard** at `/` (local: `make dev` → <http://localhost:8000>; the separate Streamlit event dashboard is <http://localhost:8501>, styled with the same tokens): Platform Overview, UK Television, Streaming Platforms, TV Schedule,
   Programme Catalogue, Audience Analytics, Data Ingestion, API Monitoring, Data Quality, System Health.
 * **API** under `/api/v1` with Swagger UI at `/docs`; see [docs/uk-tv-api.md](docs/uk-tv-api.md).
 * **Public and read-only.** Refreshing data and reading logs need an API key (operator/admin roles); with no key configured these fail closed.
