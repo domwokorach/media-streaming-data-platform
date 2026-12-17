@@ -9,7 +9,8 @@ from catalog.manifest import DataProduct, load
 from catalog.validate import main
 
 ROOT = Path(__file__).resolve().parents[1]
-BASE = yaml.safe_load((ROOT / "product.yaml").read_text())
+PRODUCT = ROOT / "catalogue" / "products" / "audience-analytics.yaml"
+BASE = yaml.safe_load(PRODUCT.read_text())
 
 
 def changed(path: str, value):
@@ -26,7 +27,7 @@ def changed(path: str, value):
 
 
 def test_repository_manifest_is_valid():
-    product = load(ROOT / "product.yaml")
+    product = load(PRODUCT)
     assert product.metadata.name == "audience-analytics"
     assert product.spec.infrastructure.bigquery.retention_days == 30
 
@@ -72,8 +73,8 @@ def test_cli_reports_valid_and_invalid_files(tmp_path, capsys):
     bad.write_text(yaml.safe_dump(changed("spec.environment", "qa")))
     empty = tmp_path / "empty.yaml"
     empty.write_text("")
-    assert main([str(ROOT / "product.yaml")]) == 0
-    assert main([str(ROOT / "product.yaml"), str(bad), str(empty)]) == 1
+    assert main([str(PRODUCT)]) == 0
+    assert main([str(PRODUCT), str(bad), str(empty)]) == 1
     output = capsys.readouterr()
     assert "valid: " in output.out
     assert "spec.environment" in output.err

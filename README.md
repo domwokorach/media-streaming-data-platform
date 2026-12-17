@@ -1,4 +1,16 @@
-# Media Streaming Data Platform
+<p align="center">
+  <img
+    src="./dashboard/assets/images/media_streaming_data_platform_icon.png"
+    alt="Media Streaming Data Platform Logo"
+    width="120"
+  />
+</p>
+
+<h1 align="center">Media Streaming Data Platform</h1>
+
+<p align="center">
+  Self-Service Internal Developer Platform
+</p>
 
 [![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![Licence: MIT](https://img.shields.io/github/license/domwokorach/media-streaming-data-platform)](LICENSE)
@@ -10,7 +22,9 @@
 [![Google Cloud](https://img.shields.io/badge/Google%20Cloud-europe--west2-4285F4?logo=googlecloud&logoColor=white)](#google-cloud-deployment)
 [![GHCR](https://img.shields.io/badge/GHCR-container%20images-181717?logo=github)](#github-container-registry)
 
-A cloud-native, event-driven, containerised data platform for synthetic media streaming audience events. It ingests viewing events through a validated FastAPI service, processes them into analytical data products and presents them on a Streamlit dashboard. It runs fully on a laptop or in Google Cloud Shell without a cloud account, and it includes Terraform for an optional Google Cloud deployment.
+A cloud-native, event-driven, containerised data platform for synthetic media streaming audience events, with a **self-service internal developer platform** on top. It ingests viewing events through a validated FastAPI service and processes them into analytical data products. The Streamlit platform UI and the `platform` CLI then let engineers discover, request, review and provision data products (BigQuery, Pub/Sub, IAM and monitoring) through validated manifests, approvals and GitHub Actions. It runs fully on a laptop or in Google Cloud Shell without a cloud account, and it includes Terraform for an optional Google Cloud deployment.
+
+![Platform overview](docs/screenshots/overview-light.png)
 
 > **Independent portfolio project.** This repository was built by an individual engineer to demonstrate platform and software engineering practice. It is inspired by general media streaming requirements. It is not affiliated with, endorsed by or representative of ITV or any other broadcaster, and it contains no proprietary infrastructure, data or branding. All viewing data is synthetic.
 
@@ -19,6 +33,7 @@ A cloud-native, event-driven, containerised data platform for synthetic media st
 - [Project introduction](#project-introduction)
 - [Business use cases](#business-use-cases)
 - [Technology stack](#technology-stack)
+- [Self-service platform](#self-service-platform)
 - [System architecture](#system-architecture)
 - [Repository structure](#repository-structure)
 - [Getting started](#getting-started)
@@ -30,6 +45,7 @@ A cloud-native, event-driven, containerised data platform for synthetic media st
 - [Testing and quality assurance](#testing-and-quality-assurance)
 - [CI/CD](#cicd)
 - [Engineering coverage summary](#engineering-coverage-summary)
+- [Known limitations](#known-limitations)
 - [Troubleshooting](#troubleshooting)
 - [Roadmap](#roadmap)
 - [Documentation](#documentation)
@@ -68,7 +84,8 @@ Streaming services generate high volumes of small, independent events: playback 
 - **Idempotent processing:** the local worker drains the inbox atomically. Primary keys make replays harmless, and invalid payloads go to a `rejected_events` table.
 - **Streaming pipeline:** an Apache Beam job reads Pub/Sub, validates, writes to BigQuery and routes rejects to a sanitised topic.
 - **Data products:** dbt views deduplicate raw events and build daily programme viewership with data tests.
-- **Dashboard:** a read-only Streamlit dashboard with region and device filters and an API liveness check.
+- **Internal developer platform:** a 15-page Streamlit UI (overview, catalogue, self-service, infrastructure, pipelines, analytics, observability, deployments, CI/CD, security, governance, cost, docs, settings, component gallery) built from reusable components, Google Material Symbols and a token-based light and dark theme.
+- **Self-service provisioning:** `platform/v1` `DataProduct` manifests validated against a schema and an organisational policy; requests, approvals (two for production), dry runs, decommissioning and an append-only audit log, shared by the UI and the `platform` CLI; a Terraform module and a gated GitHub Actions workflow for apply.
 - **Infrastructure as code:** Terraform provisions all Google Cloud resources, IAM bindings, an alert policy and a dashboard.
 - **Automation:** GitHub Actions lints, tests, runs the demo, builds both images, validates Terraform and publishes images to GHCR.
 
@@ -133,6 +150,45 @@ Status key: **Verified** means it was executed and checked; **Configured** means
 | Bash | Demo and Dataflow launch scripts | Demo verified |
 | Makefile | Developer command shortcuts | Verified for the local targets |
 
+## Self-service platform
+
+The platform UI and the `platform` CLI share one service layer (`catalog/`), so a manifest is validated, requested and approved the same way everywhere.
+
+| Self-service form with live validation | Confirmation before submitting |
+| --- | --- |
+| ![Self-service form](docs/screenshots/self-service-form.png) | ![Submit confirmation](docs/screenshots/submit-confirmation.png) |
+| **Approved request with a sanitised dry-run log** | **Data product catalogue (dark theme)** |
+| ![Approved request and dry run](docs/screenshots/approved-dry-run.png) | ![Data product catalogue](docs/screenshots/data-products-dark.png) |
+
+```mermaid
+flowchart TD
+  U[Engineer] --> UI[Self-Service UI] & CLI[platform CLI]
+  UI & CLI --> V[Schema + policy + duplicate validation]
+  V --> R[Provisioning request<br/>append-only audit]
+  R --> A{Approvers<br/>1, or 2 for prod}
+  A -->|approved| D[Dry run: plan preview]
+  V --> S[Scaffolding: manifest,<br/>Terraform root, docs]
+  S --> PR[Pull request] --> CI[CI: validate, render,<br/>terraform validate]
+  CI --> W[provision-data-product workflow<br/>plan → environment approval → apply]
+  W -->|WIF, no keys| GCP[(BigQuery · Pub/Sub · IAM · Monitoring)]
+  W -. run URL + SHA recorded by admin .-> C[Catalogue status: Active]
+```
+
+```bash
+platform init > my-product.yaml          # the compact platform/v1 example
+platform validate my-product.yaml        # schema, policy and duplicate checks with fixes
+platform plan my-product.yaml            # resources the module would create
+platform scaffold my-product.yaml --out . # files for the pull request
+```
+
+- **Catalogue:** `catalogue/products/*.yaml`, searchable and filterable by owner, domain, environment and classification, with an 11-state lifecycle (Draft to Archived). A product is **Active** only with recorded deployment evidence.
+- **Controls:** required monitoring and IAM, approved projects, regions and principals, retention by classification, two distinct approvers for production, typed confirmation for decommissioning, `prevent_destroy` on datasets, sanitised logs, and no Terraform or shell execution in the browser.
+- **Default mode:** local demonstration. Identities are unauthenticated and provisioning stops at a dry run. Cloud provisioning needs Workload Identity Federation, protected GitHub Environments and a state bucket, none of which are configured here.
+- **Design:** Streamlit-native components, a [central Material Symbols registry](docs/material-symbols.md), [design tokens](docs/design-system.md) applied to light and dark themes, WCAG 2.2 AA contrast checked in tests, and status always shown as text and icon.
+- **Honest numbers:** every metric is labelled *measured*, *proposed target*, *estimate* or *not available*, with its source. Synthetic data is marked. Nothing is invented.
+
+Read [docs/self-service.md](docs/self-service.md) for the manifest schema, workflow and configuration, [docs/architecture.md](docs/architecture.md) for the design and trust boundaries, and [docs/onboarding.md](docs/onboarding.md) to get started.
+
 ## System architecture
 
 ```mermaid
@@ -183,8 +239,9 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for context, container, data-flow, CI/CD,
 ```text
 .
 ├── .github/workflows/
-│   ├── ci.yml                    # Lint, test, demo, image builds, Terraform validation
-│   ├── publish-containers.yml    # Build and push both images to GHCR
+│   ├── ci.yml                    # Lint, tests, coverage, scans, image builds, Terraform validation
+│   ├── publish-containers.yml    # Verify, then build and push both images to GHCR
+│   ├── provision-data-product.yml # Gated plan and apply for a data product
 │   └── cloud-image.yml           # Manual, OIDC-authenticated push to Artifact Registry
 ├── services/ingestion/
 │   ├── main.py                   # FastAPI app: /, /healthz, /v1/events
@@ -195,11 +252,24 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for context, container, data-flow, CI/CD,
 │   ├── streaming.py              # Apache Beam / Dataflow streaming job
 │   └── requirements.txt          # Beam dependencies
 ├── event-generator/generate.py   # Synthetic HTTP event client
-├── catalog/                      # DataProduct manifest schema and validator
-├── product.yaml                  # Example platform/v1 DataProduct manifest
-├── dashboard/                    # Streamlit app, read-only queries, own README
+├── catalog/                      # Self-service service layer and `platform` CLI
+├── catalogue/
+│   ├── products/                 # Registered DataProduct manifests
+│   └── policy.yaml               # Teams, approvers, projects, regions, principals, retention
+├── templates/data-product/       # Terraform root and product doc templates
+├── dashboard/
+│   ├── app.py                    # Multipage entry point (st.navigation)
+│   ├── navigation.py             # Page registry: titles, icons, sections
+│   ├── context.py                # Settings, identity, caches, notifications
+│   ├── views/                    # One module per page (15 pages)
+│   ├── components/               # Reusable UI components and the icon registry
+│   ├── adapters/                 # Local, Cloud Monitoring, GitHub and repository data
+│   ├── theme/tokens.py           # Design tokens
+│   ├── queries.py                # Read-only SQLite queries and quality checks
+│   └── assets/images/            # Application logo (also used as the favicon)
 ├── data-products/                # dbt project: sources, staging and daily models
 ├── infrastructure/               # Terraform: resources, IAM, monitoring, outputs
+│   └── modules/data-product/     # BigQuery, Pub/Sub, IAM and alert per data product
 ├── monitoring/                   # Dashboard JSON and proposed SLOs
 ├── scripts/
 │   ├── demo.sh                   # Self-contained local demo
@@ -209,7 +279,13 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for context, container, data-flow, CI/CD,
 ├── docs/
 │   ├── adr/                      # Architecture decision records
 │   ├── runbooks/                 # Backlog and teardown runbooks
-│   ├── architecture.md           # Pointer to ARCHITECTURE.md
+│   ├── architecture.md           # Self-service platform architecture
+│   ├── self-service.md           # Manifest schema, workflow, CLI, configuration
+│   ├── onboarding.md             # Ten-minute start for new users
+│   ├── design-system.md          # Tokens, themes, accessibility, logo
+│   ├── material-symbols.md       # Icon registry and licensing
+│   ├── ui-components.md          # Component reference
+│   ├── screenshots/              # Real application screenshots
 │   └── verification.md           # Verification record
 ├── security/README.md            # Pointer to SECURITY.md
 ├── Dockerfile                    # API image (Python 3.11, non-root, port 8080)
@@ -219,7 +295,8 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for context, container, data-flow, CI/CD,
 ├── Makefile                      # Developer shortcuts
 ├── pyproject.toml                # Package metadata, dependencies, Ruff and Pytest config
 ├── setup.py                      # Shim for Dataflow --setup_file staging
-├── ARCHITECTURE.md  SECURITY.md  LICENSE  LICENSE.md  README.md
+├── .streamlit/config.toml        # Light and dark themes from the design tokens
+├── ARCHITECTURE.md  SECURITY.md  CONTRIBUTING.md  CHANGELOG.md  LICENSE  LICENSE.md  README.md
 ```
 
 | Path | Responsibility |
@@ -227,9 +304,11 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for context, container, data-flow, CI/CD,
 | `services/ingestion/` | The HTTP boundary. It owns the event contract and the publisher abstraction. |
 | `pipelines/` | Event consumers: a one-shot local worker and the Beam streaming job. |
 | `event-generator/` | Produces synthetic, reproducibly shaped events with no real audience data. |
-| `dashboard/` | Read-only analytics UI over the processed SQLite tables. |
+| `dashboard/` | The platform UI: pages, reusable components, data adapters and theme. Analytics stay read-only over the processed SQLite tables. |
 | `data-products/` | Cloud analytical models and tests in dbt. |
-| `catalog/`, `product.yaml` | Self-service groundwork: a `platform/v1` `DataProduct` manifest and its schema validator. The manifest is validated only; nothing is provisioned from it yet. |
+| `catalog/` | Shared self-service service layer: schema, policy, validation, catalogue, provisioning requests and audit, Terraform rendering, log sanitising, and the `platform` CLI |
+| `catalogue/` | Registered data product manifests and the organisational policy (teams, approvers, projects, regions, principals, retention) |
+| `templates/`, `infrastructure/modules/data-product/` | The fixed Terraform root template and the reusable data-product module used for every product |
 | `infrastructure/` | The single source of truth for cloud resources. State and `terraform.tfvars` are Git-ignored. |
 | `monitoring/` | Dashboard definition and proposed service level objectives. |
 | `.github/workflows/` | CI, image publishing and the opt-in cloud image workflow. |
@@ -273,8 +352,8 @@ macOS, Linux and Cloud Shell use the same commands:
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install -e '.[dev]'                    # API, worker, tests and Ruff
-python -m pip install -r dashboard/requirements.txt  # Only needed for the dashboard
+python -m pip install -e '.[dev,dashboard]'          # API, worker, platform CLI, dashboard, tests, Ruff
+# or simply: make install
 ```
 
 ### 3. Configure the environment
@@ -289,6 +368,10 @@ No configuration is needed for local use. The defaults are:
 | `DASHBOARD_API_URL` | `http://127.0.0.1:8000` | Dashboard liveness check |
 | `DEMO_PORT` | `8765` | `scripts/demo.sh` |
 | `ID_TOKEN` | none | Generator, for authenticated Cloud Run |
+| `PLATFORM_MODE` | `demo` | Platform UI: `demo` (unauthenticated demo identities) or `production` (OIDC sign-in) |
+| `PLATFORM_DB` | `var/platform.db` | Provisioning requests, deployments and audit log |
+
+The platform's other settings (policy path, integrations, icon fonts) are listed in [docs/self-service.md](docs/self-service.md#configuration).
 
 Use the same `SQLITE_PATH` in every process if you override it. `var/` and `.env` files are Git-ignored.
 
@@ -321,10 +404,10 @@ make analytics   # or: python -m scripts.analytics
 With the API running and events processed:
 
 ```bash
-python -m streamlit run dashboard/app.py --server.address 127.0.0.1 --server.port 8501
+make dashboard   # or: python -m streamlit run dashboard/app.py --server.address 127.0.0.1 --server.port 8501
 ```
 
-Open <http://127.0.0.1:8501>. Run it with `python -m` from the repository root so that the `dashboard` package can be imported. See [dashboard/README.md](dashboard/README.md) for metric definitions.
+Open <http://127.0.0.1:8501>. The dashboard works without events too; pages say what is not available. Run it with `python -m` from the repository root so that the `dashboard` package can be imported. See [dashboard/README.md](dashboard/README.md) for metric definitions.
 
 **Google Cloud Shell:** start the API and dashboard exactly as above, then use **Web Preview** (the eye icon in the Cloud Shell toolbar), choose **Change port** and enter `8000` for the API or `8501` for the dashboard. Web Preview connects to the Cloud Shell VM's loopback interface, so you do not need to bind to `0.0.0.0`.
 
@@ -333,7 +416,9 @@ Open <http://127.0.0.1:8501>. Run it with `python -m` from the repository root s
 ```bash
 make test               # or: python -m pytest
 make lint               # or: python -m ruff check .
-make validate-products  # or: python -m catalog.validate product.yaml
+make coverage           # tests with a coverage report
+make validate-products  # or: platform validate   (all of catalogue/products)
+make infra-validate     # Terraform fmt and validate, including the data-product module
 ```
 
 ## Data providers and YouTube livestreams
@@ -774,6 +859,7 @@ Symptoms include `Billing account for project ... is not found` or `billing must
 - Deployment documentation: [Google Cloud deployment](#google-cloud-deployment) and [docs/deployment.md](docs/deployment.md)
 - [Verification record](docs/verification.md)
 - UK TV and streaming: [API reference](docs/uk-tv-api.md) and [deployment guide](docs/deployment.md)
+- [CHANGELOG](CHANGELOG.md), [design system](docs/design-system.md) (logo, colour and icon usage) and [UI components](docs/ui-components.md)
 - [Observability and SLOs](monitoring/README.md) and the [dashboard guide](dashboard/README.md)
 
 ## Licence

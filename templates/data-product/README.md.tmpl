@@ -1,0 +1,27 @@
+# ${name}
+
+${description}
+
+| Field | Value |
+| --- | --- |
+| Owner | ${owner} |
+| Domain | ${domain} |
+| Environment | ${environment} |
+| GCP project | ${project} |
+| Region | ${region} |
+| Classification | ${classification} |
+| Contains personal data | ${personal_data} |
+| Capabilities | ${capabilities} |
+| Freshness target | ${freshness} minutes (proposed SLO target) |
+| Availability target | ${availability}% (proposed SLO target) |
+
+## Files
+
+- `catalogue/products/${name}.yaml`: the manifest. Changes go through a pull request.
+- `infrastructure/products/${environment}/${name}/`: the generated Terraform root. CI plans it;
+  apply runs only from the protected `${environment}` GitHub Environment.
+
+## Operational ownership
+
+The owning team (`${owner}`) is on call for this product. Alerts fire when the oldest
+unacknowledged Pub/Sub message is older than the freshness target.

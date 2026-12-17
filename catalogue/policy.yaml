@@ -1,0 +1,47 @@
+# Platform policy: the organisational rules that every DataProduct manifest must satisfy
+# in addition to the platform/v1 schema. Changes to this file need platform team review
+# (see CODEOWNERS guidance in CONTRIBUTING.md).
+#
+# Identities and group addresses below are placeholders for a local demonstration.
+# Replace them with your organisation's identities before connecting real infrastructure.
+
+environments:
+  dev:
+    projects: [media-streaming-data-platform]
+    approvals_required: 1
+  staging:
+    projects: [media-streaming-staging]
+    approvals_required: 1
+  prod:
+    projects: [media-streaming-prod]
+    approvals_required: 2
+
+regions: [europe-west2, europe-west1]
+
+# Minimum and maximum BigQuery table retention by data classification.
+retention:
+  public: {min_days: 1, max_days: 3650}
+  internal: {min_days: 1, max_days: 1825}
+  confidential: {min_days: 7, max_days: 730}
+  restricted: {min_days: 7, max_days: 400}
+
+# Owning teams and their members. Only members (or platform admins) may request changes
+# to a team's data products.
+teams:
+  data-engineering: [alex.engineer, sam.engineer]
+  data-science: [riley.scientist]
+  analytics-engineering: [jordan.analyst]
+
+# Principals that manifests may grant access to, mapped to IAM members.
+principals:
+  data-analysts: group:data-analysts@example.com
+  data-engineers: group:data-engineers@example.com
+  data-scientists: group:data-scientists@example.com
+  ml-platform: group:ml-platform@example.com
+
+# Identities allowed to approve provisioning requests. A requester can never approve
+# their own request, and production needs approvals from distinct approvers.
+approvers: [morgan.platform, casey.platform]
+
+# Identities allowed to record deployment evidence and archive decommissioned products.
+platform_admins: [morgan.platform]

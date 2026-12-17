@@ -6,3 +6,7 @@ var
 **/*.tfstate*
 **/*.tfvars
 .env*
+**/.terraform.lock.hcl
+.pytest_cache
+.ruff_cache
+*.egg-info

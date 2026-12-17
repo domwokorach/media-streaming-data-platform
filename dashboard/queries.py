@@ -2,6 +2,7 @@
 import json
 import sqlite3
 from contextlib import closing, contextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.error import URLError
 from urllib.request import urlopen
@@ -121,3 +122,41 @@ def api_json(base_url: str, path: str, timeout: float = 3) -> dict | None:
             return data if isinstance(data, dict) else None
     except (OSError, URLError, ValueError, AttributeError):
         return None
+
+
+def quality_checks(path: str, now: datetime | None = None) -> list[dict]:
+    """Data quality checks over processed events, read-only. Empty when there is no store."""
+    now = now or datetime.now(timezone.utc)
+    future = (now + timedelta(minutes=5)).isoformat()
+    with reader(path) as db:
+        if db is None:
+            return []
+        total = db.execute("SELECT COUNT(*) FROM viewing_events").fetchone()[0]
+        rejected = db.execute("SELECT COUNT(*) FROM rejected_events").fetchone()[0]
+        checks = [
+            ("Required fields present", "viewer, programme and region are non-empty",
+             "SELECT COUNT(*) FROM viewing_events WHERE COALESCE(viewer_id,'')='' "
+             "OR COALESCE(programme_id,'')='' OR COALESCE(region,'')=''"),
+            ("Watch time only on playback_ended", "other event types carry 0 seconds",
+             "SELECT COUNT(*) FROM viewing_events WHERE event_type<>'playback_ended' "
+             "AND watch_seconds<>0"),
+            ("Watch time within 0-86,400 seconds", "per-event bound from the contract",
+             "SELECT COUNT(*) FROM viewing_events WHERE watch_seconds<0 OR watch_seconds>86400"),
+            ("Known device types", "smart_tv, mobile, web or tablet",
+             "SELECT COUNT(*) FROM viewing_events WHERE device_type NOT IN "
+             "('smart_tv','mobile','web','tablet')"),
+        ]
+        results = []
+        for name, rule, sql in checks:
+            failing = db.execute(sql).fetchone()[0]
+            results.append({"check": name, "rule": rule, "failing_rows": failing,
+                            "rows_checked": total, "passed": failing == 0})
+        failing = db.execute("SELECT COUNT(*) FROM viewing_events WHERE timestamp > ?",
+                             (future,)).fetchone()[0]
+        results.append({"check": "No future event times", "rule": "at most 5 minutes ahead",
+                        "failing_rows": failing, "rows_checked": total, "passed": failing == 0})
+        share = rejected / (total + rejected) if total + rejected else 0.0
+        results.append({"check": "Rejected share at most 1%", "rule": "rejected / received",
+                        "failing_rows": rejected, "rows_checked": total + rejected,
+                        "passed": share <= 0.01})
+        return results
