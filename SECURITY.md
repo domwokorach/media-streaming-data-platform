@@ -51,6 +51,24 @@ Please include the affected component, version or commit, reproduction steps and
 | Container security | `python:*-slim` base images, non-root user UID 10001, no secrets at build time, `.dockerignore` excludes local data, state and `.env` files. | Implemented and verified (CI builds) |
 | Infrastructure security | Uniform bucket-level access and enforced public access prevention on the staging bucket; BigQuery deletion protection; retention limits. | Configured |
 
+## Self-service platform security
+
+The self-service platform (the dashboard and the `platform` CLI) can request cloud infrastructure, so it has its own controls. Details are in [docs/architecture.md](docs/architecture.md#provisioning-workflow-and-trust-boundaries).
+
+| Control | Implementation | Status |
+| --- | --- | --- |
+| Authentication | Production mode (`PLATFORM_MODE=production`) takes the identity from Streamlit OIDC sign-in and is read-only without it. Demo mode (the default) uses **unauthenticated** identities chosen in the sidebar, and says so on every page. The CLI trusts `--as` or `PLATFORM_USER` on the local machine. | Demo mode implemented and tested; OIDC not tested |
+| Authorisation | Roles come from `catalogue/policy.yaml`: team members request; approvers approve but never their own request; production needs two distinct approvers; only platform admins record deployment evidence. Every check runs in `catalog/provisioning.py`, never only in the browser. | Implemented and tested |
+| No browser-side execution | The dashboard never runs Terraform, `gcloud` or shell commands, and accepts no commands from users. | Implemented |
+| Validation | Strict schema and policy checks (unknown fields, naming, approved projects, regions and principals, retention, public principals blocked, required monitoring and IAM) in the UI, the CLI and CI. YAML is parsed with the safe loader and a size limit. | Implemented and tested |
+| Destructive actions | Decommissioning needs the product name typed and a reason, checked by the service; then approval. Datasets use `prevent_destroy`, and data is retained. | Implemented and tested |
+| Conflict prevention | One open request per product and environment; serialised writes; per-product Terraform state prefix; workflow concurrency per product and environment. | Implemented (workflow not run) |
+| Audit | Append-only audit log: the database rejects updates and deletes. | Implemented and tested |
+| Log and secret handling | Logs and audit details are sanitised (tokens, keys, JWTs, URL credentials, secret assignments) before storage and again on display. Settings shows whether secret variables are set, never their values. Terraform state is never read by the dashboard. | Implemented and tested |
+| Least-privilege IAM for products | Readers get `dataViewer` and `subscriber`; writers get `dataEditor` and `publisher`; bindings are resource-scoped, and only approved named groups are allowed. | Configured (module validated; not applied) |
+| Provisioning credentials | The `provision-data-product` workflow uses Workload Identity Federation with separate plan and apply service accounts, a protected GitHub Environment per target, `master` only, and applies only the saved plan. | Configured; not set up or run |
+| Integrations | Cloud Monitoring through Application Default Credentials; GitHub API read-only with an optional server-side token sent only as a header. | Implemented with mocks; not run live |
+
 ## Credential management
 
 **Never commit** any of the following:
@@ -101,13 +119,13 @@ All controls in this section are **configured in Terraform but not deployed**, b
 
 | Control | Status |
 | --- | --- |
-| Secret scanning and push protection | **Implemented** (GitHub repository setting) |
-| GitHub Actions permissions | **Implemented:** workflows declare minimal `permissions` (`contents: read`; `packages: write` only for publishing; `id-token: write` only for OIDC) |
+| Secret scanning and push protection | **Implemented** (GitHub repository setting); a gitleaks history scan is **configured** in `ci.yml` (not yet run on GitHub) |
+| GitHub Actions permissions | **Implemented:** workflows declare `contents: read` at the top level; `packages: write` and `id-token: write` are granted only to the jobs that need them; untrusted inputs reach scripts only through `env` (checked by `tests/test_security.py`) |
 | Immutable image versions | **Implemented:** every image is tagged `sha-<full commit SHA>`; `latest` is mutable and should not be used for deployment |
-| Dependency scanning | **Not implemented** (for example `pip-audit` in CI) |
+| Dependency scanning | **Configured:** `pip-audit` job in `ci.yml` (not yet run on GitHub) |
 | Dependabot | **Not implemented:** Dependabot security updates are disabled, and there is no `dependabot.yml` |
 | CodeQL | **Not implemented** |
-| Container vulnerability scanning | **Not implemented** in CI; Artifact Registry scanning is not enabled |
+| Container vulnerability scanning | **Configured:** Trivy scans both images in `ci.yml` and fails on fixable critical vulnerabilities (not yet run on GitHub); Artifact Registry scanning is not enabled |
 | Software bill of materials (SBOM) | **Not implemented** |
 | Artifact provenance | **Not implemented** (for example build provenance attestations) |
 | Image signing | **Not implemented** (for example Sigstore cosign) |
@@ -134,6 +152,8 @@ No GDPR, ISO 27001, SOC 2 or other compliance or certification is claimed.
 | Unauthorised API access | Fake events pollute analytics; cost increase | Cloud Run IAM invoker; no public principal possible; local loopback binding | Configured (cloud); verified (local) |
 | Credential exposure | Account or project takeover | No keys used (ADC, OIDC, `GITHUB_TOKEN`); ignore rules; secret scanning and push protection | Implemented |
 | Excessive IAM permissions | Wider blast radius if a workload is compromised | Separate service accounts with resource-scoped roles | Configured; not audited |
+| Unauthorised provisioning | Unreviewed infrastructure or access grants | Server-side authorisation; separation of duties; two approvers for production; apply only from a protected GitHub Environment | Implemented (local); workflow configured, not run |
+| Malicious manifest content | Injection into Terraform or YAML | Strict schema; JSON tfvars and fixed HCL templates; safe YAML loader with a size limit | Implemented and tested |
 | Malicious or malformed events | Corrupt data, injection, oversized values | Strict typed contract; bounded string lengths; parameterised SQL; re-validation in consumers | Implemented and tested |
 | Denial of service | Unavailability; unexpected cost | Cloud Run maximum of 5 instances; Pub/Sub buffering | Partial: no rate limits, quotas or request size limit |
 | Vulnerable dependencies | Remote code execution or data exposure | Bounded version ranges; slim images | Partial: no scanning, Dependabot or lock files |
@@ -157,7 +177,10 @@ No GDPR, ISO 27001, SOC 2 or other compliance or certification is claimed.
 - No cloud control has been verified in a live deployment.
 - No rate limiting, request size limit, WAF or per-client authorisation on the API.
 - No VPC Service Controls, private Dataflow workers or restricted Cloud Run ingress.
-- No dependency, container or code scanning; no SBOM, signing or provenance; actions are not pinned by SHA.
+- Dependency, container and secret scanning are configured in CI but have not run on GitHub yet; no code scanning, SBOM, signing or provenance; actions are not pinned by SHA.
+- The dashboard's demo mode has **no authentication**: anyone who can reach it can act as any policy identity. Keep it on loopback, or use production mode with OIDC.
+- The provisioning store (`var/platform.db`) is a local SQLite file; anyone with file-system access can change it outside the service checks. The audit triggers protect against accidental changes, not a malicious local administrator.
+- Deployment evidence is recorded manually by an admin; it is not verified against the GitHub API.
 - No branch protection or required reviews on `master`.
 - Local services have no authentication and must not be exposed beyond loopback.
 - Terraform state is local and unencrypted beyond the file system.

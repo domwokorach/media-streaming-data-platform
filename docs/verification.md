@@ -16,6 +16,19 @@ This record lists only checks that were actually executed. Anything not listed h
 | GCP billing | `gcloud billing projects describe media-streaming-data-platform` | `billingEnabled: False` (deployment blocker) |
 | GHCR packages | Anonymous registry API manifest and tag requests | Both images pullable without authentication; tags `latest` and `sha-<commit>` |
 
+## 16 December 2026: application logo and branding (Linux, Python 3.12.3, Streamlit 1.68.0)
+
+| Check | Method | Result |
+| --- | --- | --- |
+| Branding tests | `python -m pytest tests/test_branding.py` | 10 passed: asset path, square RGBA PNG, world-readable mode, missing and unreadable fallback, README link, Docker context, `AppTest` render with the logo and with it missing |
+| Full test suite | `python -m pytest` | 43 passed, 1 warning (Starlette `httpx` deprecation) |
+| Lint and formatting of new files | `ruff check .`, `ruff format --check dashboard/components tests/test_branding.py` | Passed |
+| Docker image | `docker build -f Dockerfile.dashboard`, then `AppTest` inside the container as `appuser` | Logo resolved at `/app/dashboard/assets/images/...`, rendered with no exceptions. The first build failed because the asset was mode `600`; fixed with `644`, a readability check in `resolve_logo` and a test |
+| Browser rendering | Headless Chromium (Playwright) against `streamlit run`, `--theme.base light` and `dark` | Sidebar logo 44×44 px, collapsed header icon 40×40 px, page header logo 48×48 px (source 1254×1254, so aspect preserved). Favicon `<link>` points to the served logo PNG. Tab title "Media Streaming Data Platform". Sidebar collapses and re-expands with its controls intact. Screenshots reviewed in both themes |
+| README image | Relative path checked by test | Resolves to the asset in the repository. Not viewed on github.com, because the change is not pushed |
+
+The logo is not clickable: the app has a single page, and Streamlit makes the logo a home link only in multipage apps (see [ui-components.md](ui-components.md)). Browser-level favicon rendering in tab strips was not inspected visually.
+
 ## GitHub Actions on `master`
 
 | Workflow | Commit | Result |

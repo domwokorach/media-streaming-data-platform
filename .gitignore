@@ -19,3 +19,7 @@ data-products/logs/
 data-products/dbt_packages/
 
 .venv-*/
+.coverage
+coverage.xml
+htmlcov/
+infrastructure/modules/**/.terraform.lock.hcl

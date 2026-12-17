@@ -1,0 +1,159 @@
+name: Provision data product
+# Pull requests: validate every manifest, render each product's Terraform root and run
+# terraform validate. No cloud credentials are used.
+# Manual runs: plan one product, then apply the saved plan only after the protected GitHub
+# Environment for that environment approves it. Cloud steps run only when the repository
+# variables for Workload Identity Federation are set.
+on:
+  pull_request:
+    paths:
+      - 'catalogue/**'
+      - 'catalog/**'
+      - 'templates/data-product/**'
+      - 'infrastructure/modules/data-product/**'
+      - '.github/workflows/provision-data-product.yml'
+  workflow_dispatch:
+    inputs:
+      product:
+        description: Data product name (catalogue/products/<name>.yaml)
+        required: true
+        type: string
+      environment:
+        description: Target environment
+        required: true
+        type: choice
+        options: [dev, staging, prod]
+      apply:
+        description: Apply the plan after environment approval
+        required: false
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  # One run per product and environment at a time; never cancel a running apply.
+  group: provision-${{ inputs.product || github.ref }}-${{ inputs.environment || 'validate' }}
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -e .
+      - name: Validate manifests against schema and policy
+        run: python -m catalog validate
+      - name: Render Terraform roots
+        run: |
+          for manifest in catalogue/products/*.yaml; do
+            python -m catalog scaffold "$manifest" --out build --force
+          done
+          mkdir -p build/infrastructure && cp -r infrastructure/modules build/infrastructure/
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.10.5'
+      - name: Validate rendered Terraform
+        run: |
+          terraform fmt -check -recursive build/infrastructure
+          for root in build/infrastructure/products/*/*/; do
+            terraform -chdir="$root" init -backend=false -input=false
+            terraform -chdir="$root" validate
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rendered-terraform
+          path: build/
+          retention-days: 7
+
+  plan:
+    needs: validate
+    if: github.event_name == 'workflow_dispatch' && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PRODUCT: ${{ inputs.product }}
+      TARGET_ENV: ${{ inputs.environment }}
+      STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -e .
+      - name: Check the request
+        run: |
+          [[ "$PRODUCT" =~ ^[a-z][a-z0-9-]{0,61}[a-z0-9]$ ]] || { echo "invalid product name"; exit 1; }
+          test -f "catalogue/products/$PRODUCT.yaml"
+          python -m catalog validate "catalogue/products/$PRODUCT.yaml"
+          python -c "import sys, yaml; d = yaml.safe_load(open(sys.argv[1])); sys.exit(d['spec']['environment'] != sys.argv[2])" \
+            "catalogue/products/$PRODUCT.yaml" "$TARGET_ENV" || { echo "manifest is not for $TARGET_ENV"; exit 1; }
+          test -n "$STATE_BUCKET"
+          python -m catalog scaffold "catalogue/products/$PRODUCT.yaml" --out . --force
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_PLAN_SERVICE_ACCOUNT }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.10.5'
+      - name: Terraform plan
+        working-directory: infrastructure/products/${{ inputs.environment }}/${{ inputs.product }}
+        run: |
+          terraform init -input=false -backend-config="bucket=$STATE_BUCKET" \
+            -backend-config="prefix=data-products/$TARGET_ENV/$PRODUCT"
+          terraform plan -input=false -lock-timeout=5m -out=tfplan
+          terraform show -no-color tfplan > plan.txt
+          { echo '### Terraform plan'; echo '```'; tail -n 40 plan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tfplan
+          path: infrastructure/products/${{ inputs.environment }}/${{ inputs.product }}/tfplan
+          retention-days: 7
+
+  apply:
+    needs: plan
+    if: inputs.apply && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    # Required reviewers on this GitHub Environment are the authorised approval gate.
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PRODUCT: ${{ inputs.product }}
+      TARGET_ENV: ${{ inputs.environment }}
+      STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -e . && python -m catalog scaffold "catalogue/products/$PRODUCT.yaml" --out . --force
+      - uses: actions/download-artifact@v4
+        with:
+          name: tfplan
+          path: infrastructure/products/${{ inputs.environment }}/${{ inputs.product }}
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_APPLY_SERVICE_ACCOUNT }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.10.5'
+      - name: Terraform apply (saved plan only)
+        working-directory: infrastructure/products/${{ inputs.environment }}/${{ inputs.product }}
+        run: |
+          terraform init -input=false -backend-config="bucket=$STATE_BUCKET" \
+            -backend-config="prefix=data-products/$TARGET_ENV/$PRODUCT"
+          terraform apply -input=false -lock-timeout=5m tfplan
+      - name: Deployment evidence
+        run: |
+          {
+            echo "Applied $PRODUCT ($TARGET_ENV) at commit $GITHUB_SHA."
+            echo "Record it: python -m catalog --as <admin> record-deployment <request-id> --outcome succeeded \\"
+            echo "  --commit $GITHUB_SHA --run-url $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          } >> "$GITHUB_STEP_SUMMARY"

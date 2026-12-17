@@ -1,0 +1,67 @@
+# Streamlit configuration for the platform dashboard.
+# Colour values come from dashboard/theme/tokens.py; tests/test_components.py keeps them in step.
+# Defining both [theme.light] and [theme.dark] lets people choose Light, Dark or
+# "Use system setting" (the default) from the app's Settings menu. Streamlit stores that
+# choice in the browser.
+
+[server]
+headless = true
+runOnSave = false
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
+
+[theme]
+font = "sans-serif"
+baseRadius = "8px"
+buttonRadius = "8px"
+showSidebarBorder = true
+
+[theme.light]
+primaryColor = "#2563EB"
+backgroundColor = "#F8FAFC"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#0F172A"
+borderColor = "#E2E8F0"
+linkColor = "#1D4ED8"
+blueColor = "#2563EB"
+greenColor = "#16A34A"
+orangeColor = "#D97706"
+redColor = "#DC2626"
+grayColor = "#64748B"
+blueTextColor = "#1D4ED8"
+greenTextColor = "#15803D"
+orangeTextColor = "#B45309"
+redTextColor = "#B91C1C"
+grayTextColor = "#475569"
+chartCategoricalColors = ["#2563EB", "#0D9488", "#D97706", "#7C3AED", "#DB2777", "#64748B"]
+
+[theme.light.sidebar]
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F8FAFC"
+
+[theme.dark]
+primaryColor = "#2563EB"
+backgroundColor = "#0F172A"
+secondaryBackgroundColor = "#1E293B"
+textColor = "#F1F5F9"
+borderColor = "#334155"
+linkColor = "#93C5FD"
+blueColor = "#60A5FA"
+greenColor = "#16A34A"
+orangeColor = "#D97706"
+redColor = "#DC2626"
+grayColor = "#94A3B8"
+blueTextColor = "#93C5FD"
+greenTextColor = "#4ADE80"
+orangeTextColor = "#FBBF24"
+redTextColor = "#FCA5A5"
+grayTextColor = "#CBD5E1"
+chartCategoricalColors = ["#60A5FA", "#2DD4BF", "#FBBF24", "#A78BFA", "#F472B6", "#94A3B8"]
+
+[theme.dark.sidebar]
+backgroundColor = "#1E293B"
+secondaryBackgroundColor = "#0F172A"

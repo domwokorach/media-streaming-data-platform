@@ -6,13 +6,26 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-  packages: write
 concurrency:
   group: publish-containers-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  publish:
+  # Publishing waits for the same lint and test gate as CI.
+  verify:
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -e '.[dev,dashboard]'
+      - run: make lint test validate-products
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     strategy:
       fail-fast: false
       matrix:

@@ -6,6 +6,17 @@ COPY dashboard/requirements.txt ./dashboard/requirements.txt
 RUN pip install --no-cache-dir -r dashboard/requirements.txt \
     && useradd --create-home --uid 10001 appuser \
     && mkdir -p /app/var && chown appuser:appuser /app/var
+# Application code and the files the platform pages read (catalogue, policy, templates,
+# Terraform declarations, workflows and documentation). Terraform state and variable
+# files are excluded by .dockerignore.
+COPY .streamlit ./.streamlit
+COPY catalog ./catalog
+COPY catalogue ./catalogue
+COPY templates ./templates
+COPY infrastructure ./infrastructure
+COPY .github/workflows ./.github/workflows
+COPY docs ./docs
+COPY README.md ARCHITECTURE.md SECURITY.md CONTRIBUTING.md CHANGELOG.md ./
 COPY dashboard ./dashboard
 USER appuser
 EXPOSE 8501

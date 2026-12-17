@@ -9,6 +9,9 @@ services:
     environment:
       SQLITE_PATH: /app/var/events.db
       DASHBOARD_API_URL: http://api:8080
+      # Local demonstration: unauthenticated demo identities, provisioning stops at a dry run.
+      PLATFORM_MODE: demo
+      PLATFORM_DB: /app/var/platform.db
     volumes:
       # SQLite WAL may need to create sidecars; queries open the DB in mode=ro.
       - events:/app/var

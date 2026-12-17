@@ -12,4 +12,6 @@ The API and dashboard are separate processes. `make demo` deletes its temporary 
 
 Viewer counts represent distinct IDs with playback-start events, not concurrent viewers. Error event share is the proportion of processed events labelled playback_error, not a playback failure rate. The generator produces independent synthetic events, not realistic sessions. API liveness is only a point-in-time health check. The local dashboard does not read BigQuery or replace production monitoring. It has no authentication and is intended for loopback use only. Do not expose it publicly.
 
-Tests: `python -m pytest tests/test_dashboard.py`.
+Branding: the logo is stored at `assets/images/media_streaming_data_platform_icon.png`. It is used for the sidebar logo, the Overview header and the favicon. Reusable UI lives in `components/`. See [docs/design-system.md](../docs/design-system.md) and [docs/ui-components.md](../docs/ui-components.md). If the logo file is missing, the dashboard falls back to the `:material/database:` Material Symbol.
+
+Tests: `python -m pytest tests/test_dashboard.py tests/test_branding.py`. The Streamlit rendering tests in `test_branding.py` are skipped unless `dashboard/requirements.txt` is installed.
