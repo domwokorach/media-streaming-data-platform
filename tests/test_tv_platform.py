@@ -56,7 +56,7 @@ def test_news_caches_serves_stale_and_reports_unavailable_publishers():
     assert len(calls) == 3  # cached
     # force expiry, then upstream failure: stale copy is served and flagged
     for k in list(svc.cache._data):
-        svc.cache._data[k] = (0, svc.cache._data[k][1])
+        svc.cache._data[k] = (-1e12, svc.cache._data[k][1])     # far in the past on any clock (CI runners have a young monotonic clock)
     for f in platform.NEWS_FEEDS:
         urls[f["url"]] = (503, {}, b"")
     b = svc.latest("bbc")

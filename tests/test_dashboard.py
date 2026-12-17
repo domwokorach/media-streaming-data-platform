@@ -1,12 +1,15 @@
 from pathlib import Path
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 
 from dashboard.queries import api_healthy, filters, snapshot
 from pipelines.local_worker import drain
 from services.ingestion.main import create_app
 from services.ingestion.store import SQLitePublisher, connect
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_missing_database_is_not_created(tmp_path):
@@ -74,7 +77,15 @@ def test_streamlit_theme_matches_web_design_tokens():
     assert "COPY .streamlit" in (root / "Dockerfile.dashboard").read_text()      # the theme must ship in the image
 
 
+def test_streamlit_style_source_keeps_icon_font_and_is_static_css():
+    """Runs everywhere: reads the module text, so it does not need streamlit installed."""
+    text = (ROOT / "dashboard" / "style.py").read_text()
+    assert "stIconMaterial" in text and "Material Symbols" in text and "Inter" in text and "Roboto Mono" in text
+    assert "<script" not in text.lower()
+
+
 def test_streamlit_style_keeps_icon_font_and_is_static_css():
+    pytest.importorskip("streamlit")       # dashboard extra; the source-level test above always runs
     from dashboard import style
 
     assert "stIconMaterial" in style.CSS and "Material Symbols" in style.CSS      # otherwise icons render as ligature words
