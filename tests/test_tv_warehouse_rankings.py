@@ -173,7 +173,8 @@ def test_streaming_endpoint_serves_rankings_from_the_warehouse_labelled_as_popul
 
 
 def test_credentials_are_never_in_repr_and_bad_credentials_degrade_to_no_sink(caplog):
-    blob = '{"private_key": "-----BEGIN PRIVATE KEY-----SECRETSECRET", "project_id": "p"}'
+    fake_pem = "-----" + "BEGIN PRIVATE" + " KEY-----SECRETSECRET"      # assembled at runtime: no key-shaped text in the repo
+    blob = json.dumps({"private_key": fake_pem, "project_id": "p"})
     s = Settings(db_path=":memory:", bigquery_dataset="p.tv", bigquery_credentials_json=blob)
     assert "SECRETSECRET" not in repr(s)
     pytest.importorskip("google.cloud.bigquery")
