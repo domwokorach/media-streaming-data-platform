@@ -1,4 +1,4 @@
-.PHONY: install test lint run generate process process-docker analytics docker-up docker-down infra-validate demo validate-products
+.PHONY: install test lint run generate process process-docker analytics docker-up docker-down infra-validate demo validate-products tvmaze
 install:
 	python -m pip install -e '.[dev]'
 test:
@@ -26,3 +26,5 @@ demo:
 	bash scripts/demo.sh
 validate-products:
 	python -m catalog.validate product.yaml
+tvmaze:
+	python -m pipelines.tvmaze

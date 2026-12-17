@@ -79,6 +79,31 @@ def snapshot(path: str, region: str | None = None, device: str | None = None) ->
     return result
 
 
+def tv_schedule(path: str, limit: int = 200) -> dict:
+    """Read the TVmaze schedule table if present; metadata only, not audience data."""
+    result = {"ready": False, "rows": [], "channels": [], "genres": [], "fetched_at": None}
+    with reader(path) as db:
+        if db is None:
+            return result
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='tv_schedule'").fetchone():
+            return result
+        result["ready"] = True
+        result["rows"] = [dict(r) for r in db.execute(
+            """SELECT airdate, airtime, channel, programme, episode, season, number, runtime,
+            genres, rating FROM tv_schedule ORDER BY airstamp, channel LIMIT ?""", (limit,))]
+        result["channels"] = [dict(r) for r in db.execute(
+            """SELECT COALESCE(channel,'Unknown') AS channel, COUNT(*) AS broadcasts
+            FROM tv_schedule GROUP BY 1 ORDER BY broadcasts DESC, channel LIMIT 15""")]
+        counts: dict[str, int] = {}
+        for (genres,) in db.execute("SELECT genres FROM tv_schedule WHERE genres != ''"):
+            for g in genres.split(","):
+                counts[g] = counts.get(g, 0) + 1
+        result["genres"] = [{"genre": g, "broadcasts": n}
+                            for g, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))]
+        result["fetched_at"] = db.execute("SELECT MAX(fetched_at) FROM tv_schedule").fetchone()[0]
+    return result
+
+
 def api_healthy(base_url: str) -> bool:
     """Probe API liveness, not pipeline health or a measured availability SLO."""
     try:

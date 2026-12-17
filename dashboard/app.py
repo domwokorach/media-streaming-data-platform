@@ -7,7 +7,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from dashboard.queries import api_healthy, filters, snapshot
+from dashboard.queries import api_healthy, filters, snapshot, tv_schedule
 
 ROOT = Path(__file__).resolve().parents[1]
 DB = os.getenv("SQLITE_PATH", str(ROOT / "var" / "events.db"))
@@ -78,6 +78,29 @@ def render_dashboard():
         st.download_button("Download programme analytics (CSV)", table.to_csv(index=False), "programme-analytics.csv", "text/csv")
         with st.expander("Recent processed events (up to 25)"):
             st.dataframe(pd.DataFrame(data["recent"]), hide_index=True, use_container_width=True)
+
+    st.divider()
+    st.subheader("UK TV schedule (TVmaze)")
+    tv = tv_schedule(DB)
+    if not tv["ready"] or not tv["rows"]:
+        st.info("No UK schedule loaded yet. Run `make tvmaze` to fetch today's schedule from TVmaze.")
+    else:
+        a, b, c = st.columns(3)
+        a.metric("Scheduled broadcasts", f"{len(tv['rows']):,}")
+        b.metric("Channels", f"{len(tv['channels']):,}")
+        c.metric("Last fetched (UTC)", tv["fetched_at"] or "—")
+        left, right = st.columns(2)
+        with left:
+            st.markdown("**Broadcasts by channel**")
+            st.bar_chart(pd.DataFrame(tv["channels"]), x="channel", y="broadcasts")
+        with right:
+            st.markdown("**Broadcasts by genre**")
+            if tv["genres"]:
+                st.bar_chart(pd.DataFrame(tv["genres"]), x="genre", y="broadcasts")
+            else:
+                st.caption("No genre data in this schedule.")
+        st.dataframe(pd.DataFrame(tv["rows"]), hide_index=True, use_container_width=True)
+        st.caption("TVmaze supplies schedules and metadata only. Ratings are not audience viewing figures.")
 
     st.divider()
     st.subheader("Platform operations")
