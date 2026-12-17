@@ -84,6 +84,8 @@ def broadcaster_cards(service, q, rng, prev, analytics) -> list[dict]:
 
 
 # ---- news (RSS) -------------------------------------------------------------------------------------
+RANKINGS_SOURCE = "Netflix Top 10"      # source label of the weekly Netflix rows (store and warehouse)
+
 NEWS_FEEDS = (
     {"id": "bbc", "name": "BBC News", "domain": "bbc.co.uk", "url": "https://feeds.bbci.co.uk/news/rss.xml",
      "hosts": ("bbc.co.uk", "bbc.com"), "terms": "https://www.bbc.co.uk/news/10628494"},

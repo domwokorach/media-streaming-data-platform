@@ -84,6 +84,13 @@ identity or audit trail); TVmaze content is third-party and is escaped/validated
 | Supply chain | ONS boundary file is a pinned static asset with attribution; Netflix/ONS downloads are HTTPS-only |
 | Demo gating | `?demo=true` returns 403 unless `DEMO_MODE_ENABLED=true` |
 
+### BigQuery credentials
+
+`BIGQUERY_CREDENTIALS_JSON` (only for hosts without Application Default Credentials) is excluded from `repr`, never logged, and a malformed key raises a
+generic error that never echoes key material; the sink then degrades to "no warehouse" rather than crashing. The dataset name is validated against
+`project.dataset` before it is placed in SQL, and every value in the ranking query is a bound parameter. Grant the key's service account only BigQuery
+Data Editor on the `tv` dataset plus Job User on the project, and rotate it. Prefer workload identity (no stored key) wherever the host supports it.
+
 ### Data providers and YouTube
 
 | Control | Implementation |

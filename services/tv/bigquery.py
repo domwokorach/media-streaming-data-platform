@@ -1,5 +1,11 @@
 """Optional BigQuery sink, enabled only when BIGQUERY_TV_DATASET is set (project.dataset)."""
+import json
+import logging
+import re
+from datetime import date, datetime
+
 from .config import Settings
+from .logging_setup import log
 
 # Column contracts for the warehouse tables (must match infrastructure/warehouse.tf). Rows are validated against
 # these before loading so a schema drift fails loudly instead of corrupting the warehouse.
@@ -48,13 +54,95 @@ def to_dim_channel(episodes: list[dict]) -> list[dict]:
     return list(seen.values())
 
 
+RANKING_COLUMNS = ("week", "country", "category", "rank", "title", "season_title", "weeks_in_top10", "source", "ingested_at")
+_DATASET_RE = re.compile(r"^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)?$")   # project.dataset or dataset: never interpolate anything else
+
+
+def make_client(credentials_json: str = ""):
+    """BigQuery client from Application Default Credentials, or from an explicit service-account key (Vercel)."""
+    from google.cloud import bigquery
+    if credentials_json:
+        from google.oauth2 import service_account
+        try:
+            info = json.loads(credentials_json)
+            creds = service_account.Credentials.from_service_account_info(
+                info, scopes=["https://www.googleapis.com/auth/bigquery"])
+        except Exception as exc:       # never echo the key material
+            raise ValueError("BIGQUERY_CREDENTIALS_JSON is not a valid service-account key") from exc
+        return bigquery.Client(project=info.get("project_id"), credentials=creds)
+    return bigquery.Client()
+
+
 class BigQuerySink:
-    def __init__(self, dataset: str, client=None):
+    def __init__(self, dataset: str, client=None, credentials_json: str = ""):
+        if not _DATASET_RE.match(dataset):
+            raise ValueError("BIGQUERY_TV_DATASET must look like project.dataset")
         self.dataset = dataset
-        if client is None:
-            from google.cloud import bigquery  # optional dependency: pip install '.[cloud]'
-            client = bigquery.Client()
-        self.client = client
+        self.client = client if client is not None else make_client(credentials_json)
+        self.streaming_ok = True        # cleared once BigQuery reports streaming is unavailable (sandbox / free tier)
+
+    @staticmethod
+    def _streaming_unavailable(exc: Exception) -> bool:
+        text = str(exc).lower()
+        return "streaming" in text and ("free tier" in text or "sandbox" in text or "not allowed" in text)
+
+    def _stream(self, table: str, rows: list[dict], ids: list[str] | None) -> None:
+        """Streaming insert, used for the high-frequency schedule data. Backs off for good if the project cannot stream."""
+        if not self.streaming_ok:
+            return
+        try:
+            errors = self.client.insert_rows_json(f"{self.dataset}.{table}", rows, row_ids=ids)
+        except Exception as exc:
+            if self._streaming_unavailable(exc):
+                self.streaming_ok = False
+                log(logging.getLogger("tv.bigquery"), logging.WARNING, "bigquery_streaming_unavailable", table=table,
+                    hint="enable billing on the project to stream; rankings use load jobs and are unaffected")
+                return
+            raise
+        if errors:
+            raise RuntimeError(f"BigQuery insert errors for {table}: {len(errors)}")
+
+    def _load_config(self):
+        from google.cloud import bigquery
+        return bigquery.LoadJobConfig(source_format=bigquery.SourceFormat.NEWLINE_DELIMITED_JSON,
+                                      write_disposition=bigquery.WriteDisposition.WRITE_APPEND)
+
+    def _append_batch(self, table: str, rows: list[dict], timeout: float = 90) -> None:
+        """Batch load job: free, works in the BigQuery sandbox (no billing), and is atomic (all rows or none)."""
+        job = self.client.load_table_from_json(rows, f"{self.dataset}.{table}", job_config=self._load_config())
+        job.result(timeout=timeout)
+
+    # -- Netflix rankings: shared storage so every serverless instance serves the same data ----------
+    @staticmethod
+    def _iso(v):
+        return v.isoformat() if isinstance(v, (date, datetime)) else v
+
+    def write_rankings(self, rows: list[dict]) -> int:
+        """Append the weekly rankings with a batch load job. A repeated load adds duplicate rows, which the read query removes
+        exactly (latest ingestion wins), so retries are harmless."""
+        if not rows:
+            return 0
+        out = [{c: self._iso(r[c]) for c in RANKING_COLUMNS} for r in rows]
+        validate_rows("fact_streaming_rankings", out)
+        self._append_batch("fact_streaming_rankings", out)
+        return len(out)
+
+    def _job_config(self, params: dict):
+        from google.cloud import bigquery
+        kinds = {int: "INT64", str: "STRING"}
+        return bigquery.QueryJobConfig(query_parameters=[
+            bigquery.ScalarQueryParameter(k, kinds[type(v)], v) for k, v in params.items()])
+
+    def read_rankings(self, source: str, weeks: int = 1, timeout: float = 15) -> list[dict]:
+        """Newest `weeks` distinct weeks for one source, exactly de-duplicated (latest ingestion wins)."""
+        table = f"`{self.dataset}.fact_streaming_rankings`"
+        sql = (f"SELECT week, country, category, rank, title, season_title, weeks_in_top10, source, ingested_at FROM {table} "  # nosec B608
+               f"WHERE source = @source AND week IN (SELECT week FROM {table} WHERE source = @source "
+               "AND week >= DATE_SUB(CURRENT_DATE(), INTERVAL 400 DAY) GROUP BY week ORDER BY week DESC LIMIT @weeks) "
+               "QUALIFY ROW_NUMBER() OVER (PARTITION BY week, country, category, rank, source ORDER BY ingested_at DESC) = 1 "
+               "ORDER BY week DESC, category, rank")
+        job = self.client.query(sql, job_config=self._job_config({"source": source, "weeks": int(weeks)}))
+        return [{c: self._iso(row[c]) for c in RANKING_COLUMNS} for row in job.result(timeout=timeout)]
 
     def load(self, table: str, rows: list[dict], id_key: str | None = None) -> int:
         """Validated, idempotent-by-row-id append into a warehouse table."""
@@ -62,9 +150,7 @@ class BigQuerySink:
             return 0
         validate_rows(table, rows)
         ids = [f"{r[id_key]}:{r.get('ingested_at') or r.get('imported_at') or ''}" for r in rows] if id_key else None
-        errors = self.client.insert_rows_json(f"{self.dataset}.{table}", rows, row_ids=ids)
-        if errors:
-            raise RuntimeError(f"BigQuery insert errors for {table}: {len(errors)}")
+        self._stream(table, rows, ids)
         return len(rows)
 
     def write(self, programmes: list[dict], episodes: list[dict]) -> None:
@@ -76,15 +162,14 @@ class BigQuerySink:
                 continue
             # row_ids give best-effort insert de-duplication; the *_latest views de-duplicate exactly.
             ids = [f"{r[key]}:{r['ingested_at']}" for r in rows]
-            errors = self.client.insert_rows_json(f"{self.dataset}.{table}", rows, row_ids=ids)
-            if errors:
-                raise RuntimeError(f"BigQuery insert errors for {table}: {len(errors)}")
+            self._stream(table, rows, ids)
 
 
 def build_sink(settings: Settings):
     if not settings.bigquery_dataset:
         return None
     try:
-        return BigQuerySink(settings.bigquery_dataset)
-    except Exception:  # missing library or credentials: run without the sink
+        return BigQuerySink(settings.bigquery_dataset, credentials_json=settings.bigquery_credentials_json)
+    except Exception as exc:  # missing library or credentials: run without the sink (log the type only, never the message)
+        log(logging.getLogger("tv.bigquery"), logging.WARNING, "bigquery_sink_unavailable", error=type(exc).__name__)
         return None
