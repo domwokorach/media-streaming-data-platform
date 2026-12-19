@@ -33,6 +33,25 @@ The container image serves the TV dashboard on its `PORT` (8080).
 * For durable shared history use BigQuery (below); SQLite on Vercel is a cache, not a system of record.
 
 
+## AWS Lambda backend (free-tier friendly)
+
+The FastAPI backend also runs on AWS Lambda as a container image (`Dockerfile.lambda`, AWS Lambda Web Adapter, port 8080) behind an HTTPS Function URL, defined in `infrastructure/aws/lambda-api.yml`. Vercel serves the static frontend and proxies `/api/*`, `/healthz` and `/docs` to it through `API_ORIGIN` (`scripts/vercel-build.mjs`). There is no load balancer, NAT gateway or Secrets Manager.
+
+**Cost (approximate; confirm in your account):** Lambda's always-free tier covers 1M requests and 400,000 GB-seconds per month; the Function URL is free; CloudWatch Logs stay inside the 5 GB free tier at demo traffic (14-day retention). ECR private storage is free for 500 MB for the first 12 months, then about $0.10/GB-month (the 215 MB image is roughly $0.02/month). Expected demo cost: about $0.
+
+**Runbook** (replace region and account):
+
+1. `aws sts get-caller-identity` must succeed. Stop otherwise.
+2. Create the repository only: `aws cloudformation deploy --template-file infrastructure/aws/lambda-api.yml --stack-name media-platform-lambda`.
+3. Build and push: `aws ecr get-login-password | docker login --username AWS --password-stdin <acct>.dkr.ecr.<region>.amazonaws.com`, then `docker build --platform linux/amd64 -f Dockerfile.lambda -t <repoUri>:v1 .` and `docker push <repoUri>:v1` (use `--provenance=false` if Lambda rejects the manifest).
+4. Create the function: redeploy with `--capabilities CAPABILITY_IAM --parameter-overrides ImageUri=<repoUri>:v1 OperatorApiKey=... AdminApiKey=... CronSecret=...`. Read `ApiOrigin` from the stack outputs.
+5. Verify: `curl -fsS $ApiOrigin/healthz`, `$ApiOrigin/api/v1/status`, and an unauthenticated `POST $ApiOrigin/api/v1/ingestion/refresh` returns 401.
+6. Preview: point `buildCommand` at `node scripts/vercel-build.mjs` locally, `vercel deploy --build-env API_ORIGIN=$ApiOrigin`, then test `/`, `/healthz`, `/api/v1/status` through the preview URL.
+7. Promote: set `API_ORIGIN` (Production), merge the `vercel.json` change, and check production. Roll back with `vercel rollback`.
+8. Tear down any time with `aws cloudformation delete-stack --stack-name media-platform-lambda` (the ECR repository is emptied on delete).
+
+Limits: Lambda's filesystem is read-only except `/tmp`, so SQLite is a per-instance cache (`TV_LAZY_REFRESH=true`); cold starts add about 1 to 3 seconds. Secrets are stack parameters stored as Lambda environment variables (encrypted at rest, hidden by `NoEcho`); move them to SSM or Secrets Manager before treating this as production.
+
 ## Docker
 
 ```bash

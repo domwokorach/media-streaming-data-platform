@@ -489,6 +489,10 @@ curl localhost:8000/api/v1/tv/schedule?limit=3
 curl -X POST -H "X-API-Key: $ADMIN_API_KEY" localhost:8000/api/v1/ingestion/refresh
 ```
 
+## AWS deployment (Lambda + Function URL)
+
+The FastAPI backend can run on AWS Lambda (container image, HTTPS Function URL, about $0 at demo traffic) with the Vite/React frontend on Vercel proxying to it. Template: [infrastructure/aws/lambda-api.yml](infrastructure/aws/lambda-api.yml); image: [Dockerfile.lambda](Dockerfile.lambda); runbook, cost and limits: [docs/deployment.md](docs/deployment.md#aws-lambda-backend-free-tier-friendly).
+
 Configuration is in [.env.example](.env.example); deployment (Vercel, Docker, Terraform, scheduling) is in
 [docs/deployment.md](docs/deployment.md). The earlier synthetic-event snapshot page remains available at `/snapshot`.
 

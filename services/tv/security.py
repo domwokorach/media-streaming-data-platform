@@ -34,7 +34,7 @@ def _match(candidate: str, secret: str) -> bool:
 
 
 def is_production() -> bool:
-    return os.getenv("VERCEL_ENV") == "production" or bool(os.getenv("K_SERVICE"))
+    return os.getenv("VERCEL_ENV") == "production" or bool(os.getenv("K_SERVICE")) or bool(os.getenv("AWS_LAMBDA_FUNCTION_NAME"))
 
 
 def authenticate(request: Request, settings: Settings) -> Principal:
