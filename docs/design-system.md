@@ -9,7 +9,7 @@ This page sets out the dashboard's design tokens, themes, typography, spacing, a
 | Primary | `#2563EB` | Primary buttons, active navigation, focus, links (light) |
 | Primary hover | `#1D4ED8` | Darker primary; link text on light backgrounds |
 | Secondary | `#64748B` | Neutral icons and secondary marks |
-| Success | `#16A34A` | Success icons and marks |
+| Success | `#059669` | Success icons and marks |
 | Warning | `#D97706` | Warning icons and marks |
 | Error | `#DC2626` | Error icons and marks |
 | Information | `#0284C7` | Informational marks |
@@ -25,7 +25,7 @@ The status tokens are used for icons, borders and chart marks, which need 3:1 co
 | Streamlit colour | Text on light | Text on dark |
 | --- | --- | --- |
 | blue (primary, info) | `#1D4ED8` | `#93C5FD` |
-| green (success) | `#15803D` | `#4ADE80` |
+| emerald (success) | `#047857` | `#34D399` |
 | orange (warning) | `#B45309` | `#FBBF24` |
 | red (error) | `#B91C1C` | `#FCA5A5` |
 | gray (neutral) | `#475569` | `#CBD5E1` |

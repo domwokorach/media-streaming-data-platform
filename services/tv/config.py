@@ -1,16 +1,32 @@
 """Runtime configuration read from environment variables (never from files in the repo)."""
+import logging
 import os
 from dataclasses import dataclass, field
 
+log = logging.getLogger("tv.config")
+_PLACEHOLDERS = {"[sensitive]", "<sensitive>", "[redacted]"}   # written by `vercel env pull` for values it will not export
+_warned: set[str] = set()
+
+
+def _env(name: str, default: str | None = None) -> str | None:
+    """os.getenv that treats a Vercel placeholder as unset, so a masked value never becomes a real setting or secret."""
+    value = os.getenv(name)
+    if value is not None and value.strip().lower() in _PLACEHOLDERS:
+        if name not in _warned:
+            _warned.add(name)
+            log.warning("env_placeholder_ignored", extra={"variable": name, "hint": "value is a Vercel placeholder; unset it in this shell or set a real value"})
+        return default
+    return default if value is None else value
+
 
 def _bool(name: str, default: bool) -> bool:
-    value = os.getenv(name)
+    value = _env(name)
     return default if value is None else value.strip().lower() in {"1", "true", "yes", "on"}
 
 
 def _int(name: str, default: int, minimum: int = 0) -> int:
     try:
-        return max(minimum, int(os.getenv(name, default)))
+        return max(minimum, int(_env(name, default)))
     except ValueError:
         return default
 
@@ -64,6 +80,8 @@ class Settings:
     cron_secret: str = field(default="", repr=False)
     youtube_api_key: str = field(default="", repr=False)
     bigquery_credentials_json: str = field(default="", repr=False)   # service-account key JSON; only for hosts without ADC (e.g. Vercel)
+    updates_max_refresh: int = 25               # entities re-fetched per /updates sync run (the rest stay queued)
+    index_pages_per_run: int = 2                # /shows and /people index pages ingested per run (resumable)
     brandfetch_enabled: bool = False
     news_enabled: bool = True
     brandfetch_client_id: str = ""  # public by design (it appears in image URLs); not a secret
@@ -71,16 +89,16 @@ class Settings:
 
     @classmethod
     def from_env(cls) -> "Settings":
-        origins = tuple(o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip())
+        origins = tuple(o.strip() for o in _env("CORS_ORIGINS", "").split(",") if o.strip())
         return cls(
-            tvmaze_url=os.getenv("TVMAZE_API_URL", cls.tvmaze_url).rstrip("/"),
-            country=os.getenv("TVMAZE_COUNTRY", cls.country).upper(),
+            tvmaze_url=_env("TVMAZE_API_URL", cls.tvmaze_url).rstrip("/"),
+            country=_env("TVMAZE_COUNTRY", cls.country).upper(),
             tvmaze_enabled=_bool("TVMAZE_ENABLED", True),
             refresh_interval=_int("TVMAZE_REFRESH_INTERVAL", 3600, 60),
             request_timeout=_int("API_REQUEST_TIMEOUT", 30, 1),
             max_retries=_int("API_MAX_RETRIES", 3),
             cache_ttl=_int("API_CACHE_TTL", 3600),
-            timezone=os.getenv("APP_TIMEZONE", cls.timezone),
+            timezone=_env("APP_TIMEZONE", cls.timezone),
             dashboard_public=_bool("DASHBOARD_PUBLIC", True),
             admin_auth_required=_bool("ADMIN_AUTH_REQUIRED", True),
             barb_enabled=_bool("BARB_ENABLED", False),
@@ -90,12 +108,12 @@ class Settings:
             rate_limit_per_minute=_int("RATE_LIMIT_PER_MINUTE", 120, 1),
             upstream_requests_per_10s=_int("TVMAZE_RATE_LIMIT_PER_10S", 15, 1),
             cors_origins=origins,
-            bigquery_dataset=os.getenv("BIGQUERY_TV_DATASET", ""),
+            bigquery_dataset=_env("BIGQUERY_TV_DATASET", ""),
             lazy_refresh=_bool("TV_LAZY_REFRESH", True),
             demo_mode_enabled=_bool("DEMO_MODE_ENABLED", False),
-            youtube_video_ids=tuple(v.strip() for v in os.getenv("YOUTUBE_VIDEO_IDS", "").split(",") if v.strip()),
-            youtube_api_key=os.getenv("YOUTUBE_API_KEY", "").strip(),
-            bigquery_credentials_json=os.getenv("BIGQUERY_CREDENTIALS_JSON", "").strip(),
+            youtube_video_ids=tuple(v.strip() for v in _env("YOUTUBE_VIDEO_IDS", "").split(",") if v.strip()),
+            youtube_api_key=_env("YOUTUBE_API_KEY", "").strip(),
+            bigquery_credentials_json=_env("BIGQUERY_CREDENTIALS_JSON", "").strip(),
             ons_enabled=_bool("ONS_ENABLED", True),
             youtube_poll_seconds=_int("YOUTUBE_REFRESH_INTERVAL", 60, 30),
             youtube_daily_quota=_int("YOUTUBE_DAILY_QUOTA", 10_000, 100),
@@ -104,11 +122,13 @@ class Settings:
             youtube_poll_background=_bool("YOUTUBE_POLL_BACKGROUND", not _serverless()),
             youtube_search_enabled=_bool("YOUTUBE_SEARCH_DISCOVERY", not _serverless()),
             history_retention_days=_int("HISTORY_RETENTION_DAYS", 35, 7),
+            updates_max_refresh=_int("TVMAZE_UPDATES_MAX_REFRESH", 25, 1),
+            index_pages_per_run=_int("TVMAZE_INDEX_PAGES_PER_RUN", 2, 1),
             brandfetch_enabled=_bool("BRANDFETCH_ENABLED", False),
             news_enabled=_bool("NEWS_ENABLED", True),
-            brandfetch_client_id=os.getenv("BRANDFETCH_CLIENT_ID", "").strip(),
-            brandfetch_api_url=os.getenv("BRANDFETCH_API_URL", "https://cdn.brandfetch.io").rstrip("/"),
-            admin_api_key=os.getenv("ADMIN_API_KEY", ""),
-            operator_api_key=os.getenv("OPERATOR_API_KEY", ""),
-            cron_secret=os.getenv("CRON_SECRET", ""),
+            brandfetch_client_id=_env("BRANDFETCH_CLIENT_ID", "").strip(),
+            brandfetch_api_url=_env("BRANDFETCH_API_URL", "https://cdn.brandfetch.io").rstrip("/"),
+            admin_api_key=_env("ADMIN_API_KEY", ""),
+            operator_api_key=_env("OPERATOR_API_KEY", ""),
+            cron_secret=_env("CRON_SECRET", ""),
         )

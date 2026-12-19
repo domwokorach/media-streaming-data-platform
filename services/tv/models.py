@@ -34,6 +34,12 @@ class Image(_Src):
     original: str | None = None
 
 
+class Externals(_Src):
+    tvrage: int | None = None
+    thetvdb: int | None = None
+    imdb: str | None = None
+
+
 class Show(_Src):
     id: int
     name: str
@@ -45,6 +51,9 @@ class Show(_Src):
     runtime: int | None = None
     averageRuntime: int | None = None
     premiered: str | None = None
+    ended: str | None = None
+    officialSite: str | None = None
+    externals: Externals | None = None
     rating: Rating | None = None
     network: Channel | None = None
     webChannel: Channel | None = None

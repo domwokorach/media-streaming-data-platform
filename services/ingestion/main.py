@@ -25,6 +25,16 @@ DESCRIPTION = """Event ingestion plus a read-only UK TV and streaming API built 
 """
 
 
+class AssetFiles(StaticFiles):
+    """Static assets: content-hashed React chunks are immutable; every other file revalidates (ETag) so a deploy is picked up at once."""
+
+    async def get_response(self, path: str, scope):
+        response = await super().get_response(path, scope)
+        if response.status_code == 200:
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable" if path.startswith("react/chunks/") else "no-cache"
+        return response
+
+
 def create_app(publisher: Publisher | None = None, tv_service: TVService | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -47,13 +57,22 @@ def create_app(publisher: Publisher | None = None, tv_service: TVService | None 
                   lifespan=lifespan)
     tv_api.install(app, tv_service)
     if WEB.is_dir():
-        app.mount("/assets", StaticFiles(directory=WEB), name="assets")
+        app.mount("/assets", AssetFiles(directory=WEB), name="assets")
+
+    def dashboard_file(request: Request) -> Path | None:
+        """The React shell (built by frontend/) unless ?legacy=1 asks for the original vanilla dashboard or no build exists."""
+        react = WEB / "react" / "app.html"
+        if react.is_file() and "legacy" not in request.query_params:
+            return react
+        legacy = WEB / "index.html"
+        return legacy if legacy.is_file() else None
 
     @app.get("/", include_in_schema=False)
     def home(request: Request) -> Response:
         # Browsers get the dashboard; API clients keep the JSON status document.
-        if "text/html" in request.headers.get("accept", "") and (WEB / "index.html").is_file():
-            return FileResponse(WEB / "index.html", media_type="text/html")
+        page = dashboard_file(request)
+        if "text/html" in request.headers.get("accept", "") and page:
+            return FileResponse(page, media_type="text/html", headers={"Cache-Control": "no-cache"})
         if "text/html" in request.headers.get("accept", ""):
             return HTMLResponse(render())
         return JSONResponse({
@@ -64,9 +83,10 @@ def create_app(publisher: Publisher | None = None, tv_service: TVService | None 
         })
 
     @app.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)
-    def dashboard() -> Response:
-        if (WEB / "index.html").is_file():
-            return FileResponse(WEB / "index.html", media_type="text/html")
+    def dashboard(request: Request) -> Response:
+        page = dashboard_file(request)
+        if page:
+            return FileResponse(page, media_type="text/html", headers={"Cache-Control": "no-cache"})
         return HTMLResponse(render())
 
     @app.get("/snapshot", response_class=HTMLResponse, include_in_schema=False)

@@ -163,6 +163,8 @@ function SeriesChart({ type = 'line', labels, series, unit = '', height = 240, l
       const segs = []; let cur = [];
       pts.forEach((p) => { if (p) cur.push(p); else if (cur.length) { segs.push(cur); cur = []; } }); if (cur.length) segs.push(cur);
       segs.forEach((sg) => {
+        // A lone point has no line to draw (e.g. the first day of history), so mark it explicitly.
+        if (sg.length === 1) svg.append(s('circle', { cx: sg[0][0], cy: sg[0][1], r: 4.5, fill: color(k), stroke: 'var(--bg, #000)', 'stroke-width': 1.5 }));
         if (area) {
           const lower = stacked ? sg.map((p) => [p[0], y(base[Math.round((p[0] - m.l - step / 2) / step)])]).reverse() : [[sg[sg.length - 1][0], y(0)], [sg[0][0], y(0)]];
           svg.append(s('polygon', { points: [...sg, ...lower].map((p) => p.join(',')).join(' '), fill: color(k), 'fill-opacity': 0.28 }));

@@ -52,6 +52,7 @@ def test_programme_detail_live_and_stale_fallback(ctx):
     assert urlparse(body["images"][0]["url"]).hostname == "static.tvmaze.com"
     transport.routes["/shows/1"] = [(503, {})]
     svc.cache.clear()
+    svc.catalogue.cache.clear()                     # detail is composed from the catalogue's cached show response
     degraded = c.get("/api/v1/tv/programmes/1").json()
     assert degraded["detail_source"] == "unavailable" and degraded["programme_name"] == "Mock Drama"
     assert c.get("/api/v1/tv/programmes/424242").status_code == 404
@@ -195,7 +196,7 @@ def test_repeated_auth_failures_are_throttled(ctx):
 def test_security_headers_and_cache_headers(ctx):
     c, *_ = ctx
     r = c.get("/api/v1/tv/genres")
-    assert r.headers["x-content-type-options"] == "nosniff" and "frame-ancestors 'none'" in r.headers["content-security-policy"]
+    assert r.headers["x-content-type-options"] == "nosniff" and "frame-ancestors 'self'" in r.headers["content-security-policy"]
     assert "s-maxage" in r.headers["cache-control"] and r.headers["x-request-id"]
     assert c.get("/api/v1/status").headers["cache-control"] == "no-store"
 

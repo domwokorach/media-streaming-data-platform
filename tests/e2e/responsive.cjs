@@ -109,7 +109,7 @@ async function pageChecks(page, route, w, h, theme) {
       const page = await ctx.newPage(); const errs = [];
       page.on('pageerror', (e) => errs.push(`pageerror: ${e.message}`));
       page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errs.push(`console: ${m.text().slice(0, 160)}`); });
-      await page.goto(`${BASE}/#/overview`, { waitUntil: 'domcontentloaded' });
+      await page.goto(`${BASE}/?legacy=1#/overview`, { waitUntil: 'domcontentloaded' });
       console.log(`${theme} ${w}x${h}`);
       for (const route of ROUTES) {
         const before = errs.length;
@@ -128,7 +128,7 @@ async function pageChecks(page, route, w, h, theme) {
   console.log('interactions');
   for (const [w, h, label] of [[390, 844, 'mobile'], [768, 1024, 'tablet'], [1440, 900, 'desktop']]) {
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: 'dark', hasTouch: w < 1024 }); await stubBrandfetch(ctx); const page = await ctx.newPage();
-    await page.goto(`${BASE}/#/overview`, { waitUntil: 'domcontentloaded' }); await ready(page);
+    await page.goto(`${BASE}/?legacy=1#/overview`, { waitUntil: 'domcontentloaded' }); await ready(page);
     const ok = async (name, fn) => { try { const r = await fn(); if (r === false) fail(`${label}: ${name}`); } catch (e) { fail(`${label}: ${name}: ${e.message.split('\n')[0]}`); } };
     await ok('theme cycles system->light->dark->system and persists', async () => {
       const get = () => page.evaluate(() => [document.documentElement.dataset.themeMode, document.documentElement.dataset.theme, localStorage.getItem('theme-mode')]);
@@ -220,7 +220,7 @@ async function pageChecks(page, route, w, h, theme) {
     page.on('pageerror', (e) => errs.push(e.message));
     for (const route of ['overview', 'health', 'youtube']) {
       const tag = `states[${sc.name}] ${route} @${w}`;
-      await page.goto(`${BASE}/#/${route}`, { waitUntil: 'domcontentloaded' }); await ready(page); await page.waitForTimeout(400);
+      await page.goto(`${BASE}/?legacy=1#/${route}`, { waitUntil: 'domcontentloaded' }); await ready(page); await page.waitForTimeout(400);
       const info = await page.evaluate(() => ({ text: document.querySelector('#main').innerText, conn: document.querySelector('#conn').innerText, over: document.documentElement.scrollWidth - document.documentElement.clientWidth }));
       for (const p of list) if (route !== 'youtube' || p.id === 'youtube-live') if (!info.text.includes(p.state_label)) fail(`${tag}: state label "${p.state_label}" for ${p.name} is not shown`);
       if (route === 'youtube' && !info.text.includes(sc.ymsg.slice(0, 40))) fail(`${tag}: meaningful YouTube message not shown`);

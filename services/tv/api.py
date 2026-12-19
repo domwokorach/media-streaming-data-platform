@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from . import audience, platform
+from . import audience, platform, public_audience, tvmaze_api
 from . import brands as brand_registry
 from . import service as service_mod
 from .analytics import NATIONS, Q
@@ -24,7 +24,7 @@ logger = logging.getLogger("tv.api")
 DATE = r"^\d{4}-\d{2}-\d{2}$"
 CSP_BASE = ("default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; "
        "font-src https://fonts.gstatic.com; img-src 'self' data: https://static.tvmaze.com; "
-       "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+       "connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'")
 CSP = CSP_BASE
 PUBLIC_CACHE = "public, max-age=30, s-maxage=60, stale-while-revalidate=300"
 
@@ -46,6 +46,10 @@ router = APIRouter(prefix="/api/v1")
 
 def _read(request: Request) -> None:
     require(request, cfg(request), "public")
+
+
+router.include_router(public_audience.router, dependencies=[Depends(_read)])
+router.include_router(tvmaze_api.router, dependencies=[Depends(_read)])
 
 
 # -- health ---------------------------------------------------------------------------------
@@ -85,11 +89,13 @@ def tv_schedule(request: Request, response: Response, channel: str | None = Quer
 def tv_streaming(request: Request, response: Response, platform: str | None = Query(None, max_length=100),
                  date_from: str | None = Query(None, pattern=DATE), date_to: str | None = Query(None, pattern=DATE),
                  genre: str | None = Query(None, max_length=50), q: str | None = Query(None, max_length=100),
+                 scope: Literal["uk", "global", "other_local"] | None = Query(
+                     None, description="uk = a UK service; global = a service with no country (UK availability NOT confirmed)"),
                  limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0)) -> dict:
     _read(request)
     response.headers["Cache-Control"] = PUBLIC_CACHE
     result = svc(request).schedule(kind="streaming", channel=platform, date_from=date_from, date_to=date_to,
-                                   q=q, genre=genre, limit=limit, offset=offset)
+                                   q=q, genre=genre, limit=limit, offset=offset, scope=scope)
     result["platforms"] = svc(request).streaming_platforms()
     return result
 
@@ -553,7 +559,7 @@ def install(app: FastAPI, service: TVService | None = None) -> None:
         # Not "no-referrer": third-party image CDNs (Brandfetch) require the request origin and treat its absence as hotlinking.
         # Cross-origin requests still receive the origin only, never a path or query. Sensitive links use rel=noreferrer.
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["X-Frame-Options"] = "SAMEORIGIN"     # same-origin only: the React shell hosts not-yet-migrated pages in a frame
         response.headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains"
         if not path.startswith(("/docs", "/redoc", "/openapi", "/snapshot", "/dashboard")):
             response.headers["Content-Security-Policy"] = csp_for(request)

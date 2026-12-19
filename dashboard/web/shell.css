@@ -93,10 +93,10 @@ main{padding:var(--s4);max-width:var(--content-max);width:100%;margin:0 auto;out
 @media(min-width:1440px){main{padding:var(--s5) var(--s6)}.header{padding-left:var(--s6);padding-right:var(--s6)}.filterbar{padding-left:var(--s6);padding-right:var(--s6)}}
 
 /* ---- layout grids: 4 / 8 / 12 columns ---- */
-.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s4)}
-.grid>*{grid-column:span 4;min-width:0}.grid>.half,.grid>.third,.grid>.quarter{grid-column:span 4}
-@media(min-width:768px){.grid{grid-template-columns:repeat(8,minmax(0,1fr))}.grid>*{grid-column:span 8}.grid>.half,.grid>.third{grid-column:span 4}.grid>.quarter{grid-column:span 4}}
-@media(min-width:1024px){.grid{grid-template-columns:repeat(12,minmax(0,1fr));gap:var(--s5)}.grid>*{grid-column:span 12}.grid>.half{grid-column:span 6}.grid>.third{grid-column:span 4}.grid>.quarter{grid-column:span 3}.grid>.twothirds{grid-column:span 8}}
+.layout-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s4)}
+.layout-grid>*{grid-column:span 4;min-width:0}.layout-grid>.half,.layout-grid>.third,.layout-grid>.quarter{grid-column:span 4}
+@media(min-width:768px){.layout-grid{grid-template-columns:repeat(8,minmax(0,1fr))}.layout-grid>*{grid-column:span 8}.layout-grid>.half,.layout-grid>.third{grid-column:span 4}.layout-grid>.quarter{grid-column:span 4}}
+@media(min-width:1024px){.layout-grid{grid-template-columns:repeat(12,minmax(0,1fr));gap:var(--s5)}.layout-grid>*{grid-column:span 12}.layout-grid>.half{grid-column:span 6}.layout-grid>.third{grid-column:span 4}.layout-grid>.quarter{grid-column:span 3}.layout-grid>.twothirds{grid-column:span 8}}
 .cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2)}
 @media(min-width:640px){.cards{grid-template-columns:repeat(auto-fill,minmax(176px,1fr));gap:var(--s3)}}
 @media(min-width:1024px){.cards{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}}
@@ -238,3 +238,31 @@ main:focus,main:focus-visible{outline:none}
 .ytchan.live{border-color:var(--success)}.streams{list-style:none;margin:var(--s2) 0 0;padding:0;display:grid;gap:6px;font-size:var(--fs-sm)}.streams li{display:flex;gap:var(--s2);align-items:baseline;flex-wrap:wrap}.streams a{flex:1;min-width:0;overflow-wrap:anywhere}.streams .v{font-weight:600;font-variant-numeric:tabular-nums}
 .quota .qhead{display:flex;flex-direction:column;gap:2px;margin-bottom:var(--s2)}
 .page-head .toolbar{flex-wrap:wrap;max-width:100%;min-width:0}.seg{max-width:100%;overflow-x:auto}
+
+/* ---- TVmaze catalogue pages ---- */
+.art{position:relative;width:100%;overflow:hidden;background:var(--surface-2);border-radius:var(--r-md);display:grid;place-items:center;color:var(--text-2)}
+.art img{width:100%;height:100%;object-fit:cover;display:block}.art.fill{border-radius:0}.art .material-symbols-outlined{font-size:40px;opacity:.6}
+.poster .img .art{height:100%;aspect-ratio:auto!important}
+.hero{display:grid;grid-template-columns:minmax(120px,220px) minmax(0,1fr);gap:var(--s4);padding:var(--s4);border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface);position:relative;overflow:hidden}
+.hero.has-bg::before{content:"";position:absolute;inset:0;background:var(--hero-bg) center/cover;opacity:.16;pointer-events:none}
+.hero>*{position:relative;min-width:0}.hero h2{margin:0 0 var(--s2);font-size:var(--fs-xl);overflow-wrap:anywhere}
+.hero .toolbar{margin:var(--s2) 0}.channel-line{display:flex;gap:var(--s2);align-items:center;flex-wrap:wrap}
+.synopsis{max-width:75ch;line-height:1.55;overflow-wrap:anywhere}
+.rating{display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center;margin:var(--s2) 0}.rating small{flex-basis:100%;color:var(--text-2)}
+.tabs{margin:var(--s4) 0 var(--s3)}.tab-body{min-width:0}.seg-btn[aria-selected=true]{background:var(--primary);color:var(--on-primary)}
+.person-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(46%,150px),1fr));gap:var(--s3)}
+.person-card{display:flex;flex-direction:column;gap:var(--s1);text-decoration:none;color:inherit;padding:var(--s2)}.person-card small{color:var(--text-2);overflow-wrap:anywhere}
+.person-art.big{max-width:240px}.detail-wide{display:grid;grid-template-columns:minmax(140px,320px) minmax(0,1fr);gap:var(--s4);margin:var(--s3) 0}
+.detail-wide.person{grid-template-columns:minmax(120px,200px) minmax(0,1fr)}
+.gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr));gap:var(--s3);margin-bottom:var(--s3)}
+.crew-row{display:flex;gap:var(--s3);padding:var(--s2) 0;border-bottom:1px solid var(--border);flex-wrap:wrap}.crew-row b{min-width:160px}
+.cand li{margin:4px 0}.fgrow{flex:1;min-width:200px}.fgrow input{width:100%}
+.json-out{max-height:480px;overflow:auto;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--r-md);padding:var(--s3);font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.url-line{overflow-wrap:anywhere}.tvmaze-attr{margin-top:var(--s4)}
+.bc-cov{width:100%}.bc-extra{display:flex;flex-wrap:wrap;gap:var(--s1);min-width:0}
+@media(max-width:640px){.hero,.detail-wide,.detail-wide.person{grid-template-columns:1fr}.hero-art{max-width:180px}}
+
+/* ?embed=1: a page hosted inside the React shell shows content only (the shell supplies navigation, header, period and footer). */
+html.embed #sidebar,html.embed .bottom-nav,html.embed .foot,html.embed header,html.embed #scrim,html.embed #filters,html.embed #banner{display:none!important}
+html.embed .app,html.embed .shell,html.embed body{display:block!important;padding:0!important;min-height:0!important}
+html.embed #main{padding:0!important;margin:0!important;max-width:none!important}

@@ -12,21 +12,27 @@ from urllib.parse import urlparse
 BROADCASTERS = (
     {"id": "bbc", "name": "BBC", "domain": "bbc.co.uk",
      "channels": ("BBC One", "BBC Two", "BBC Three", "BBC Four", "BBC News", "BBC iPlayer"),
-     "pattern": r"^bbc( |$)"},
+     "pattern": r"^bbc( |$)",
+     # TVmaze network / web channel ids, checked against live /schedule responses. The two id spaces are independent.
+     "ids": {"network": (12, 37), "web": (26,)}},
     {"id": "itv", "name": "ITV", "domain": "itv.com",
      "channels": ("ITV1", "ITV2", "ITV3", "ITV4", "ITV News", "ITVX"),
-     "pattern": r"^itv(\d|x|be)?( |$)"},
+     "pattern": r"^itv(\d|x|be)?( |$)",
+     "ids": {"network": (35, 310), "web": (54,)}},
     {"id": "channel4", "name": "Channel 4", "domain": "channel4.com",
      "channels": ("Channel 4", "E4", "More4", "Film4", "Channel 4 News"),
-     "pattern": r"^(channel 4|e4|more4|film4)( |$)"},
+     "pattern": r"^(channel 4|e4|more4|film4)( |$)",
+     "ids": {"network": (45, 41), "web": ()}},
     {"id": "channel5", "name": "Channel 5", "domain": "channel5.com",
      "channels": ("5", "Channel 5", "5 News", "5STAR", "5USA"),
      "pattern": r"^channel 5( |$)",
      # TVmaze names Channel 5 simply "5"; a bare "5" is only safe as an exact name, never as a prefix.
-     "exact": ("5", "5 news", "5star", "5 star", "5usa", "5 usa", "5action", "5select", "my5")},
+     "exact": ("5", "5 news", "5star", "5 star", "5usa", "5 usa", "5action", "5select", "my5", "five"),
+     "ids": {"network": (135,), "web": ()}},
     {"id": "sky", "name": "Sky", "domain": "sky.com",
      "channels": ("Sky News", "Sky Sports", "Sky Atlantic", "Sky Showcase", "Sky Max"),
-     "pattern": r"^sky( |$)"},
+     "pattern": r"^sky( |$)",
+     "ids": {"network": (1848,), "web": ()}},
 )
 
 
@@ -43,8 +49,16 @@ for _b in BROADCASTERS:
     _RULES.append((_b, re.compile(_b["pattern"]), exact))
 
 
-def match(name: str | None) -> dict | None:
-    """Return ``{"broadcaster": <registry entry>, "basis": "alias" | "rule"}`` or None. Unknown names are never guessed."""
+def match(name: str | None, channel_kind: str | None = None, channel_id: int | None = None) -> dict | None:
+    """Return ``{"broadcaster": <registry entry>, "basis": "id" | "alias" | "rule"}`` or None.
+
+    A verified TVmaze id (``channel_kind`` is "network" or "web", the id spaces are separate) wins over the name. Unknown
+    names are never guessed.
+    """
+    if channel_id is not None and channel_kind:
+        for b in BROADCASTERS:
+            if channel_id in b.get("ids", {}).get(channel_kind, ()):
+                return {"broadcaster": b, "basis": "id"}
     low = normalise(name)
     if not low:
         return None
@@ -56,8 +70,8 @@ def match(name: str | None) -> dict | None:
     return None
 
 
-def broadcaster_for(name: str | None) -> dict | None:
-    m = match(name)
+def broadcaster_for(name: str | None, channel_kind: str | None = None, channel_id: int | None = None) -> dict | None:
+    m = match(name, channel_kind, channel_id)
     return m["broadcaster"] if m else None
 
 

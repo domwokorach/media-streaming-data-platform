@@ -11,17 +11,21 @@ const GROUPS = [
     ['overview', 'Overview', 'dashboard'], ['weekly', 'Weekly Analytics', 'view_week'], ['monthly', 'Monthly Analytics', 'calendar_view_month'],
     ['yearly', 'Yearly Analytics', 'insights'], ['population', 'Population & Audience', 'public'], ['channels', 'Television Channels', 'live_tv'],
     ['streaming', 'Streaming Platforms', 'play_circle'], ['youtube', 'YouTube Live', 'smart_display'], ['schedule', 'TV Schedule', 'calendar_month'], ['news', 'News', 'newspaper'],
-    ['catalogue', 'Programme Catalogue', 'video_library'], ['audience', 'Audience Analytics', 'monitoring'], ['uk-tv', 'UK Television', 'tv']] },
+    ['catalogue', 'Programme Catalogue', 'video_library'], ['audience', 'Audience Analytics', 'monitoring'], ['reported-audience', 'Reported UK Viewing', 'assessment'], ['workspace', 'Analytics Workspace', 'splitscreen'], ['uk-tv', 'UK Television Overview', 'tv']] },
+  { id: 'tvmaze', label: 'TVmaze Catalogue', items: [
+    ['broadcasters', 'Broadcasters', 'cell_tower'], ['streaming-schedule', 'Streaming Schedule', 'live_tv'], ['people', 'People Directory', 'groups'], ['search', 'Search', 'search'],
+    ['api-explorer', 'API Explorer', 'api'], ['data-sources', 'Data Sources', 'source']] },
   { id: 'platform', label: 'Platform Engineering', items: [
     ['data-catalogue', 'Data Catalogue', 'database'], ['data-products', 'Data Products', 'inventory_2'], ['pipelines', 'Data Pipelines', 'account_tree'],
     ['monitoring', 'API Monitoring', 'speed'], ['quality', 'Data Quality', 'fact_check'], ['infrastructure', 'Infrastructure', 'dns', 'admin'],
     ['deployments', 'Deployment History', 'history', 'operator'], ['health', 'System Health', 'health_and_safety']] },
   { id: 'admin', label: 'Administration', items: [['settings', 'Settings', 'settings'], ['docs', 'Documentation', 'menu_book'], ['theme', 'Theme Preferences', 'palette']] },
 ];
-const HIDDEN_ROUTES = [['ingestion', 'Data Ingestion', 'cloud_sync', 'platform']];   // still routable (preserved view)
+const HIDDEN_ROUTES = [['ingestion', 'Data Ingestion', 'cloud_sync', 'platform'], ['programme', 'Programme Details', 'movie', 'tvmaze'], ['episode', 'Episode Details', 'tv_gen', 'tvmaze'],
+  ['person', 'Cast and Crew Profile', 'person', 'tvmaze']];   // still routable; the last three take an id: #/programme/82
 const BOTTOM = ['overview', 'channels', 'schedule', 'news'];
 const all = () => GROUPS.flatMap((g) => g.items.map((it) => ({ id: it[0], label: it[1], icon: it[2], access: it[3], group: g })));
-const find = (id) => all().find((x) => x.id === id) || (HIDDEN_ROUTES.find((x) => x[0] === id) && { id, label: HIDDEN_ROUTES.find((x) => x[0] === id)[1], group: GROUPS.find((g) => g.id === 'platform') });
+const find = (id) => all().find((x) => x.id === id) || (HIDDEN_ROUTES.find((x) => x[0] === id) && { id, label: HIDDEN_ROUTES.find((x) => x[0] === id)[1], group: GROUPS.find((g) => g.id === HIDDEN_ROUTES.find((x) => x[0] === id)[3]) });
 
 /* ---- session-scoped API key for operator/admin pages (held in sessionStorage, sent only to admin endpoints) ---- */
 const Auth = {
@@ -51,17 +55,19 @@ function MobileNavigation(onMore) {
     h('button', { id: 'more', 'aria-label': 'More navigation', 'aria-haspopup': 'dialog', onclick: onMore }, icon('menu'), 'More')];
 }
 
-function GlobalSearch({ fetchProgrammes, openProgramme, navigate }) {
+function GlobalSearch({ fetchProgrammes, fetchPeople, openProgramme, navigate }) {
   const input = h('input', { type: 'search', role: 'combobox', 'aria-expanded': 'false', 'aria-controls': 'search-list', 'aria-autocomplete': 'list', 'aria-label': 'Search pages and programmes', placeholder: 'Search pages and programmes', autocomplete: 'off', spellcheck: 'false' });
   const list = h('div', { class: 'search-results', id: 'search-list', role: 'listbox', 'aria-label': 'Search results', hidden: '' });
   const box = h('div', {}, h('span', { class: 'material-symbols-outlined ico', 'aria-hidden': 'true' }, 'search'), input, h('kbd', { 'aria-hidden': 'true' }, '/'), list);
   let opts = [], idx = -1, token = 0, timer = 0;
   const close = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); idx = -1; };
-  const paint = (pages, progs, state) => {
+  const paint = (pages, progs, state, people = [], query = '') => {
     opts = []; const nodes = [];
     const add = (group, rows) => { if (!rows.length) return; nodes.push(h('h3', { role: 'presentation' }, group)); rows.forEach((r) => { const o = h('div', { role: 'option', id: `so-${opts.length}`, 'aria-selected': 'false' }, r.node, r.hint && h('small', {}, r.hint)); o._go = r.go; o.addEventListener('click', () => { close(); r.go(); input.value = ''; }); opts.push(o); nodes.push(o); }); };
     add('Pages', pages.map((p) => ({ node: h('span', { class: 'with-logo' }, icon(p.icon), p.label), hint: p.group.label, go: () => navigate(p.id) })));
     add('Programmes', progs.map((p) => ({ node: h('span', { class: 'with-logo' }, U.BrandLogo(p.network || p.streaming_platform || p.programme_name, { size: 'sm' }), p.programme_name), hint: p.network || p.streaming_platform || '', go: () => openProgramme(p.programme_id) })));
+    add('People', people.map((p) => ({ node: h('span', { class: 'with-logo' }, icon('person'), p.name), hint: p.country || '', go: () => navigate('person/' + p.id) })));
+    if (query.length >= 2 && state !== 'loading') add('More', [{ node: h('span', { class: 'with-logo' }, icon('manage_search'), `All results for “${query}”`), hint: 'Filters, people and exact-title resolution', go: () => navigate('search/' + encodeURIComponent(query)) }]);
     if (!opts.length) nodes.push(h('div', { class: 'empty', style: 'padding:16px' }, state === 'loading' ? 'Searching…' : 'No matches'));
     else if (state === 'loading') nodes.push(h('small', { style: 'padding:6px 12px;display:block;color:var(--text-2)' }, 'Searching programmes…'));
     list.replaceChildren(...nodes); list.hidden = false; input.setAttribute('aria-expanded', 'true');
@@ -71,7 +77,7 @@ function GlobalSearch({ fetchProgrammes, openProgramme, navigate }) {
     clearTimeout(timer); const q = input.value.trim().toLowerCase(); if (q.length < 2) { close(); return; }
     const pages = all().filter((p) => p.label.toLowerCase().includes(q)).slice(0, 5);
     paint(pages, [], 'loading'); const mine = ++token;
-    timer = setTimeout(async () => { let progs = []; try { progs = (await fetchProgrammes(q)).slice(0, 6); } catch { /* programme search unavailable: pages still work */ } if (mine === token) paint(pages, progs, 'done'); }, 250);   // debounced
+    timer = setTimeout(async () => { let progs = [], people = []; try { [progs, people] = await Promise.all([fetchProgrammes(q).then((x) => x.slice(0, 6)), fetchPeople ? fetchPeople(q).then((x) => x.slice(0, 4)).catch(() => []) : []]); } catch { /* programme search unavailable: pages still work */ } if (mine === token) paint(pages, progs, 'done', people, input.value.trim()); }, 250);   // debounced
   });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); if (list.hidden) input.dispatchEvent(new Event('input')); else pick((idx + 1) % Math.max(opts.length, 1)); }

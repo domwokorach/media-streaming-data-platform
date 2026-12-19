@@ -26,7 +26,7 @@ A cloud-native, event-driven, containerised data platform for synthetic media st
 
 ![Platform overview](docs/screenshots/overview-light.png)
 
-> **Independent portfolio project.** This repository was built by an individual engineer to demonstrate platform and software engineering practice. It is inspired by general media streaming requirements. It is not affiliated with, endorsed by or representative of ITV or any other broadcaster, and it contains no proprietary infrastructure, data or branding. All viewing data is synthetic.
+> **Independent portfolio project.** This repository was built by an individual engineer to demonstrate platform and software engineering practice. It is inspired by general media streaming requirements. It is not affiliated with, endorsed by or representative of ITV or any other broadcaster, and it contains no proprietary infrastructure, data or branding. Ingested viewing events are synthetic. The separate [Reported UK Viewing](docs/REPORTED_UK_VIEWING.md) page uses attributed, publicly reported Barb / Ofcom aggregate statistics, not live audience data.
 
 ## Contents
 
@@ -39,6 +39,7 @@ A cloud-native, event-driven, containerised data platform for synthetic media st
 - [Getting started](#getting-started)
 - [UK TV and streaming data (TVmaze)](#uk-tv-and-streaming-data-tvmaze)
 - [Application endpoints](#application-endpoints)
+- [Reported UK Viewing (Barb / Ofcom)](docs/REPORTED_UK_VIEWING.md)
 - [Docker containerisation](#docker-containerisation)
 - [GitHub Container Registry](#github-container-registry)
 - [Google Cloud deployment](#google-cloud-deployment)
@@ -233,6 +234,14 @@ flowchart LR
 *Diagram description:* synthetic clients send events to the FastAPI API, which validates them. Locally, events go to a SQLite inbox, a worker processes them into analytical tables and the Streamlit dashboard reads them. In the cloud path, the API publishes to Pub/Sub, a Beam job on Dataflow writes valid events to BigQuery and rejects to a separate topic, and dbt builds data products. Terraform provisions the cloud resources, GitHub Actions builds and publishes images, and IAM service accounts restrict access.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for context, container, data-flow, CI/CD, security and reliability detail.
+
+## TVmaze catalogue
+
+Full TVmaze coverage (search, lookups, schedules, shows, seasons, episodes, people, credits, updates, embedding) is served through validated, cached routes under `/api/v1/tvmaze`, with new dashboard pages: Broadcasters, Streaming Schedule, People Directory, Search, API Explorer, Data Sources, and programme / episode / person detail pages. Incremental sync (`/updates`, resumable index ingestion), schedule coverage tracking and per-endpoint API monitoring are included. See [docs/TVMAZE.md](docs/TVMAZE.md) and the [endpoint coverage report](docs/TVMAZE_COVERAGE.md). Data © TVmaze, licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) (separate from this project's MIT licence). TVmaze provides no audience figures.
+
+## Frontend (React)
+
+The default dashboard at `/` is a React + TypeScript app shell (Vite, Tailwind, shadcn/ui, ReUI, TanStack Table, Recharts, Google Material Symbols): collapsible sidebar, breadcrumbs, command search, reporting-period picker, provider status, refresh and light/dark themes, with responsive layouts from 320px phones to 1920px monitors. About 25 pages are React; the rest are hosted from the original dashboard inside the shell until migrated. The original dashboard remains at `/?legacy=1`. Source is in `frontend/`; the build is committed to `dashboard/web/react`, so FastAPI, Docker and Vercel serve it with no Node step. Commands, the component report, tested API connections and deployment notes are in [docs/FRONTEND.md](docs/FRONTEND.md).
 
 ## Repository structure
 

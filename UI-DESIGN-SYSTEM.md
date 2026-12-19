@@ -19,7 +19,7 @@ Components use semantic tokens only; a test fails if `shell.css` contains raw co
 | `--text` | #0F172A | #FAFAFA |
 | `--text-2` | #64748B | #A1A1AA |
 | `--border` | #E2E8F0 | #3F3F46 |
-| `--success` / `--warning` / `--error` / `--info` | #16A34A / #D97706 / #DC2626 / #0284C7 | #4ADE80 / #FBBF24 / #F87171 / #38BDF8 |
+| `--success` / `--warning` / `--error` / `--info` | #059669 (emerald) / #D97706 / #DC2626 / #0284C7 | #34D399 / #FBBF24 / #F87171 / #38BDF8 |
 
 Additional tokens: `--*-text` variants (AA-contrast text on the surface), `--on-primary`, spacing `--s1…--s7` (4-48px), radius
 `--r-sm…--r-full`, elevation `--e1…--e3`, type scale `--fs-xs…--fs-2xl`, `--touch: 44px`, z-index scale, six data-visualisation colours

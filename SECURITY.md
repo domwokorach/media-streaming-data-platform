@@ -72,6 +72,14 @@ Please include the affected component, version or commit, reproduction steps and
 Residual risks: in-memory rate limits and caches are per instance; the shared API keys are bearer secrets (rotate on exposure; no per-user
 identity or audit trail); TVmaze content is third-party and is escaped/validated but not otherwise vetted.
 
+### TVmaze catalogue
+
+* Upstream requests are HTTPS only; redirects are followed only to https on the same host; response bodies are size-capped; timeouts, bounded retries with exponential backoff, `Retry-After` on 429 and a shared request budget apply.
+* The backend is an allow-listed adapter, not a proxy: every route maps to one fixed upstream endpoint; ids, dates, queries, `since` and `embed` values are validated before any request. Related links are followed only when they are `https://api.tvmaze.com/{shows|episodes|people|seasons}/{id}`.
+* Upstream summaries are converted to plain text and artwork URLs outside TVmaze hosts are dropped; the UI renders only DOM text nodes.
+* Sync endpoints require an operator key; CORS is closed unless `CORS_ORIGINS` is set (GET and POST only); CSV exports neutralise spreadsheet formulas.
+* No TVmaze credentials exist (public API). Enterprise access is not configured.
+
 ### Analytics additions
 
 | Control | Implementation |

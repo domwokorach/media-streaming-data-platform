@@ -63,9 +63,10 @@ def make_service(tmp_path, routes=None, **kw) -> tuple[TVService, Transport]:
     st = settings(db_path=str(tmp_path / "tv.db"), **kw)
     transport = Transport(routes if routes is not None else {
         "/schedule": TV_SCHEDULE, "/schedule/web": WEB_SCHEDULE, "/updates/shows": {},
-        "/shows/1": SHOW_BBC, "/shows/1/episodes": [{"id": 10, "name": "E", "season": 1, "number": 1}],
-        "/shows/1/cast": [{"person": {"name": "A Actor"}, "character": {"name": "Role"}}],
-        "/shows/1/images": [{"type": "poster", "main": True, "resolutions": {"original": {"url": "https://static.tvmaze.com/p.jpg"}}}],
+        "/shows/1": {**SHOW_BBC, "_embedded": {
+            "episodes": [{"id": 10, "name": "E", "season": 1, "number": 1}],
+            "cast": [{"person": {"id": 3, "name": "A Actor"}, "character": {"id": 4, "name": "Role"}}],
+            "images": [{"id": 5, "type": "poster", "main": True, "resolutions": {"original": {"url": "https://static.tvmaze.com/p.jpg"}}}]}},
         "/search/shows": [{"score": 0.9, "show": SHOW_BBC}]})
     store = Store(st.db_path)
     client = TVmazeClient(st, transport=transport, sleep=lambda s: None, on_request=store.record_request)

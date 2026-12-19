@@ -7,8 +7,10 @@ broadcast_date/broadcast_time are stored pre-converted to the display timezone f
 import json
 import sqlite3
 from contextlib import closing, contextmanager
+from datetime import date, timedelta
 from pathlib import Path
 
+from . import migrations
 from .timeutil import iso, utcnow
 
 SCHEMA = """
@@ -36,10 +38,12 @@ CREATE TABLE IF NOT EXISTS tv_meta (key TEXT PRIMARY KEY, value TEXT);
 
 PROGRAMME_COLS = ["programme_id", "name", "network", "streaming_platform", "country", "genres", "language",
                   "runtime", "rating", "status", "description", "image", "source_url", "premiered",
-                  "ingested_at", "last_updated"]
+                  "ingested_at", "last_updated", "source_updated", "official_site", "imdb_id", "thetvdb_id", "tvrage_id",
+                  "show_type", "ended", "image_medium", "channel_id", "channel_kind", "detail_fetched_at"]
 EPISODE_COLS = ["episode_id", "programme_id", "title", "season", "number", "network", "streaming_platform",
                 "country", "schedule_kind", "airstamp", "broadcast_date", "broadcast_time", "runtime",
-                "description", "image", "source_url", "ingested_at", "last_updated"]
+                "description", "image", "source_url", "ingested_at", "last_updated", "channel_id", "channel_kind",
+                "availability_scope", "broadcaster_id"]
 
 
 def genres_text(genres: list[str]) -> str:
@@ -63,6 +67,7 @@ class Store:
             db.row_factory = sqlite3.Row
             if not self._ready:
                 db.executescript(SCHEMA)
+                migrations.migrate(db)
                 self._ready = True
             yield db
 
@@ -117,6 +122,42 @@ class Store:
         except sqlite3.Error:
             pass  # monitoring must never break ingestion
 
+    # -- schedule coverage: which (kind, country, date) slices have actually been fetched ------------------
+    def record_coverage(self, kind: str, country: str, day: str, status: str, items: int = 0, error: str | None = None) -> None:
+        """A failed fetch never overwrites a slice that was fetched successfully before."""
+        with self.conn() as db, db:
+            db.execute(
+                "INSERT INTO tv_schedule_coverage (kind, country, schedule_date, status, items, fetched_at, error) VALUES (?,?,?,?,?,?,?) "
+                "ON CONFLICT(kind, country, schedule_date) DO UPDATE SET status=excluded.status, items=excluded.items, "
+                "fetched_at=excluded.fetched_at, error=excluded.error "
+                "WHERE excluded.status='complete' OR tv_schedule_coverage.status!='complete'",
+                (kind, country, day, status, items, iso(utcnow()), error))
+
+    def coverage(self, date_from: str, date_to: str, kinds=("tv", "streaming"), country: str = "GB") -> dict:
+        """Per-date coverage of the linear schedule and the UK streaming schedule for the inclusive range."""
+        with self.conn() as db:
+            rows = db.execute(
+                "SELECT kind, schedule_date, status, items, fetched_at FROM tv_schedule_coverage "
+                "WHERE schedule_date BETWEEN ? AND ? AND country=?", (date_from, date_to, country)).fetchall()
+        have = {(r["kind"], r["schedule_date"]): dict(r) for r in rows}
+        start, end = date.fromisoformat(date_from), date.fromisoformat(date_to)
+        days = [(start + timedelta(days=i)).isoformat() for i in range((end - start).days + 1)]
+        per_kind = {}
+        for kind in kinds:
+            complete = [d for d in days if have.get((kind, d), {}).get("status") == "complete"]
+            per_kind[kind] = {"days": len(days), "complete_days": len(complete),
+                              "missing": [d for d in days if d not in complete][:60],
+                              "coverage_pct": round(100 * len(complete) / len(days), 1) if days else None}
+        complete_all = all(v["complete_days"] == v["days"] for v in per_kind.values())
+        state = "complete" if complete_all else "none" if all(v["complete_days"] == 0 for v in per_kind.values()) else "partial"
+        return {"from": date_from, "to": date_to, "days": len(days), "state": state, "kinds": per_kind}
+
+    def coverage_bounds(self) -> dict:
+        with self.conn() as db:
+            r = db.execute("SELECT MIN(schedule_date) AS first, MAX(schedule_date) AS last, COUNT(*) AS slices, "
+                           "SUM(status='complete') AS complete, SUM(status='failed') AS failed FROM tv_schedule_coverage").fetchone()
+        return {"first": r["first"], "last": r["last"], "slices": r["slices"], "complete": r["complete"] or 0, "failed": r["failed"] or 0}
+
     def set_meta(self, key: str, value) -> None:
         with self.conn() as db, db:
             db.execute("INSERT INTO tv_meta VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
@@ -166,6 +207,38 @@ class Store:
                 "p95_latency_ms": lat[min(len(lat) - 1, int(len(lat) * 0.95))] if lat else None,
                 "last_request_at": rows[0]["ts"]}
 
+    def request_breakdown(self, window: int = 2000) -> dict:
+        """Per-endpoint request counts, failures, rate-limit responses and latency over the retained request log."""
+        with self.conn() as db:
+            rows = db.execute("SELECT endpoint, status, latency_ms, ok FROM tv_api_requests ORDER BY id DESC LIMIT ?", (window,)).fetchall()
+        per: dict[str, dict] = {}
+        statuses: dict[str, int] = {}
+        for r in rows:
+            e = per.setdefault(r["endpoint"] or "?", {"endpoint": r["endpoint"] or "?", "requests": 0, "failed": 0,
+                                                       "rate_limited": 0, "latencies": []})
+            e["requests"] += 1
+            e["failed"] += 0 if r["ok"] else 1
+            e["rate_limited"] += 1 if r["status"] == 429 else 0
+            if r["latency_ms"] is not None:
+                e["latencies"].append(r["latency_ms"])
+            key = str(r["status"]) if r["status"] is not None else "network_error"
+            statuses[key] = statuses.get(key, 0) + 1
+        out = []
+        for e in per.values():
+            lat = sorted(e.pop("latencies"))
+            e["avg_latency_ms"] = round(sum(lat) / len(lat), 1) if lat else None
+            e["p95_latency_ms"] = lat[min(len(lat) - 1, int(len(lat) * 0.95))] if lat else None
+            out.append(e)
+        return {"endpoints": sorted(out, key=lambda e: -e["requests"]), "status_codes": statuses,
+                "rate_limited": statuses.get("429", 0), "window": len(rows)}
+
+    def ingestion_totals(self) -> dict:
+        with self.conn() as db:
+            r = db.execute("SELECT COALESCE(SUM(programmes),0) AS programmes, COALESCE(SUM(episodes),0) AS episodes, "
+                           "COALESCE(SUM(duplicates),0) AS duplicates, COALESCE(SUM(rejected),0) AS rejected, COUNT(*) AS runs "
+                           "FROM tv_ingestion_runs WHERE status IN ('success','partial')").fetchone()
+        return dict(r)
+
     def recent_requests(self, limit: int = 25) -> list[dict]:
         with self.conn() as db:
             return [dict(r) for r in db.execute(
@@ -173,8 +246,11 @@ class Store:
                 "ORDER BY id DESC LIMIT ?", (limit,))]
 
     @staticmethod
-    def _episode_filters(kind, channel, date_from, date_to, q, genre):
+    def _episode_filters(kind, channel, date_from, date_to, q, genre, scope=None):
         where, params = [], []
+        if scope:
+            where.append("e.availability_scope=?")
+            params.append(scope)
         if kind:
             where.append("e.schedule_kind=?")
             params.append(kind)
@@ -197,8 +273,8 @@ class Store:
         return (" WHERE " + " AND ".join(where)) if where else "", params
 
     def schedule(self, *, kind=None, channel=None, date_from=None, date_to=None, q=None, genre=None,
-                 limit=50, offset=0) -> tuple[list[dict], int]:
-        where, params = self._episode_filters(kind, channel, date_from, date_to, q, genre)
+                 limit=50, offset=0, scope=None) -> tuple[list[dict], int]:
+        where, params = self._episode_filters(kind, channel, date_from, date_to, q, genre, scope)
         base = "FROM tv_episodes e LEFT JOIN tv_programmes p ON p.programme_id=e.programme_id" + where
         with self.conn() as db:
             total = db.execute(f"SELECT COUNT(*) {base}", params).fetchone()[0]

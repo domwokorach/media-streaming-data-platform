@@ -10,6 +10,7 @@ from . import audience, platform, sources
 from .analytics import Analytics
 from .bigquery import build_sink
 from .cache import TTLCache
+from .catalogue import Catalogue
 from .client import NotFound, TVmazeClient, UpstreamError
 from .config import Settings
 from .logging_setup import log
@@ -17,6 +18,7 @@ from .models import Show
 from .pipeline import Pipeline, programme_row
 from .providers import ProviderBook, audience_reason
 from .store import Store, genres_list
+from .sync import Syncer
 from .timeutil import iso, utcnow
 from .youtube_live import BackgroundPoller, YouTubeLive
 
@@ -41,6 +43,8 @@ def episode_out(row: dict, tz: str) -> dict:
         "description": row.get("description"), "image": row.get("programme_image") or row.get("image"),
         "source_url": row.get("source_url"), "schedule_kind": row.get("schedule_kind"),
         "ingested_at": row.get("ingested_at"), "last_updated": row.get("last_updated"),
+        "availability_scope": row.get("availability_scope"), "broadcaster_id": row.get("broadcaster_id"),
+        "channel_id": row.get("channel_id"), "channel_kind": row.get("channel_kind"),
     }
 
 
@@ -63,7 +67,9 @@ class TVService:
         self.store = store or Store(settings.db_path)
         self.client = client or TVmazeClient(settings, on_request=self.store.record_request)
         self.pipeline = Pipeline(settings, self.client, self.store, sink if sink is not None else build_sink(settings))
-        self.cache = TTLCache(settings.cache_ttl)
+        self.cache = TTLCache(settings.cache_ttl)          # programme-detail results (composed from catalogue responses)
+        self.catalogue = Catalogue(self)
+        self.syncer = Syncer(self)
         self.news = platform.NewsService()
         self.analytics = Analytics(self)
         self.ext = self.analytics.ext
@@ -104,6 +110,28 @@ class TVService:
             return  # upstream recently failed; keep serving cached data
         self._last_lazy_attempt = time.monotonic()
         self.refresh("lazy", "lazy")
+
+    def ensure_period(self, rng, prev=None, limit: int = 5) -> dict:
+        """Backfill never-ingested schedule dates for a reporting period (and its comparison period), a few per request.
+
+        Dates in the future beyond TVmaze's published horizon are not requested. Bounded so one page view cannot trigger
+        an unbounded crawl; repeated views converge on full coverage.
+        """
+        from datetime import timedelta
+        horizon = utcnow().date() + timedelta(days=30)
+        results = []
+        remaining = limit
+        for r in (rng, prev):
+            if r is None or remaining <= 0:
+                continue
+            end = min(r.end, horizon)
+            if end < r.start:
+                continue
+            res = self.syncer.ensure_range(r.start.isoformat(), end.isoformat(), remaining)
+            remaining -= res["fetched_days"]
+            results.append({"start": r.start.isoformat(), "end": end.isoformat(), "fetched_days": res["fetched_days"],
+                            "missing_days": res["missing_days"] - res["fetched_days"], "status": res["status"]})
+        return {"periods": results, "bounded_to_days": limit}
 
     def ensure_population(self) -> None:
         """Load ONS population in the background the first time it is needed (never blocks a read)."""
@@ -230,44 +258,30 @@ class TVService:
                 "source": ATTRIBUTION}
 
     def _live_detail(self, programme_id: int) -> dict:
-        show = Show.model_validate(self.client.show(programme_id))
+        """One embedded request (episodes, cast, images) instead of four; the catalogue also persists what it returns."""
+        res = self.catalogue.get("show", programme_id, embed=["episodes", "cast", "images"])
+        data = res["data"]
+        show = Show.model_validate(data)
         prog = programme_row(show, iso(utcnow()))
         prog.pop("_has_channel")
-        out = {"programme": programme_out({**prog, "genres": prog["genres"]}), "episodes": [], "cast": [],
-               "images": []}
-        for name, fn in (("episodes", self.client.episodes), ("cast", self.client.cast),
-                         ("images", self.client.images)):
-            try:
-                data = fn(programme_id)
-            except UpstreamError:
-                continue  # partial detail is still useful; missing sections stay empty
-            if not isinstance(data, list):
-                continue
-            if name == "episodes":
-                out[name] = [{"episode_id": e.get("id"), "episode_title": e.get("name"),
-                              "season": e.get("season"), "number": e.get("number"),
-                              "broadcast_utc": e.get("airstamp"), "runtime": e.get("runtime"),
-                              "source_url": e.get("url")} for e in data[:500] if isinstance(e, dict)]
-            elif name == "cast":
-                out[name] = [{"person": (c.get("person") or {}).get("name"),
-                              "character": (c.get("character") or {}).get("name"),
-                              "image": ((c.get("person") or {}).get("image") or {}).get("medium")}
-                             for c in data[:50] if isinstance(c, dict)]
-            else:
-                out[name] = [{"type": i.get("type"), "main": i.get("main"),
-                              "url": (i.get("resolutions") or {}).get("original", {}).get("url")}
-                             for i in data[:30] if isinstance(i, dict)]
-        return out
+        emb = data.get("_embedded") or {}
+        episodes, cast, images = emb.get("episodes"), emb.get("cast"), emb.get("images")
+        return {"programme": programme_out({**prog, "genres": prog["genres"]}),
+                "episodes": [{"episode_id": e.get("id"), "episode_title": e.get("name"), "season": e.get("season"),
+                              "number": e.get("number"), "broadcast_utc": e.get("airstamp"), "runtime": e.get("runtime"),
+                              "source_url": e.get("url")} for e in (episodes or [])[:500] if isinstance(e, dict)],
+                "cast": [{"person": (c.get("person") or {}).get("name"), "character": (c.get("character") or {}).get("name"),
+                          "image": ((c.get("person") or {}).get("image") or {}).get("medium")}
+                         for c in (cast or [])[:50] if isinstance(c, dict)],
+                "images": [{"type": i.get("type"), "main": i.get("main"),
+                            "url": (i.get("resolutions") or {}).get("original", {}).get("url")}
+                           for i in (images or [])[:30] if isinstance(i, dict)]}
 
     def search(self, q: str) -> dict:
-        key = f"search:{q.lower()}"
-        cached = self.cache.get(key)
-        if cached is not None:
-            return {**cached, "source_mode": "cache"}
         try:
-            raw = self.client.search_shows(q)
+            res = self.catalogue.get("search_shows", q=q)
             items = []
-            for hit in raw if isinstance(raw, list) else []:
+            for hit in res["data"] if isinstance(res["data"], list) else []:
                 try:
                     show = Show.model_validate(hit.get("show"))
                 except (ValidationError, AttributeError):
@@ -275,13 +289,9 @@ class TVService:
                 row = programme_row(show, iso(utcnow()))
                 row.pop("_has_channel")
                 items.append({**programme_out(row), "score": hit.get("score")})
-            result = {"items": items, "total": len(items), "source": ATTRIBUTION}
-            self.cache.set(key, result)
-            return {**result, "source_mode": "live"}
-        except UpstreamError:
-            stale = self.cache.get_stale(key)
-            if stale:
-                return {**stale, "source_mode": "stale-cache"}
+            mode = {"live": "live", "cache": "cache", "stale": "stale-cache"}[res["meta"]["state"]]
+            return {"items": items, "total": len(items), "source": ATTRIBUTION, "source_mode": mode}
+        except (UpstreamError, ValidationError):
             rows, total = self.store.programmes(q=q, limit=25)
             return {"items": [programme_out(r) for r in rows], "total": total, "source": ATTRIBUTION,
                     "source_mode": "local-fallback"}

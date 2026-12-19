@@ -21,7 +21,7 @@ def _page(browser, server, size, theme="light", collapsed=False, logos=True):
 
 
 def _open(page, server, route, wait=1800):
-    page.goto(f"{server}/#/{route}")
+    page.goto(f"{server}/?legacy=1#/{route}")
     page.wait_for_selector("main > *", timeout=15000)
     if route == "channels":
         page.wait_for_selector(".broadcaster-card", timeout=15000)
@@ -114,12 +114,12 @@ def test_card_contents_and_single_source_line(browser, server):
 
 def test_period_without_stored_data_shows_na_not_zero(browser, server):
     page = _page(browser, server, (1484, 900))
-    page.goto(f"{server}/#/channels")
+    page.goto(f"{server}/?legacy=1#/channels")
     page.evaluate("localStorage.setItem('filters', JSON.stringify({preset:'custom', start:'2019-01-01', end:'2019-01-31', granularity:'day', compare:true}))")
     page.reload()
     page.wait_for_selector(".broadcaster-card", timeout=15000)
     card = page.locator(".broadcaster-card").first
-    assert "No data for selected period" in card.inner_text()
+    assert "Schedule not ingested for this period" in card.inner_text()
     values = card.locator(".bm dd").all_inner_texts()
     assert values and all(v == "N/A" for v in values), values
     page.context.close()

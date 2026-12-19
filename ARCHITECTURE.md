@@ -123,6 +123,14 @@ flowchart LR
 | Local worker | One-shot process | Moves `inbox` to `viewing_events` or `rejected_events` | `BEGIN IMMEDIATE` transaction; up to 1,000 events per run |
 | SQLite | File in `var/` or the `events` volume | WAL mode | Single-node convenience, not a cloud emulator |
 
+## Frontend architecture
+
+A React app shell (`frontend/`, built to `dashboard/web/react`) is the default page at `/`. It owns routing (hash routes, unchanged URLs), navigation, header, theme and reporting period; each page is a lazy chunk that calls only the existing same-origin REST API through a typed, cancellable, cached client. Pages not yet migrated render from the original dashboard in a same-origin frame (`/?legacy=1&embed=1`), which also keeps their API-key handling and access checks. Tailwind maps semantic colours onto the existing design tokens, so both UIs share one palette and both themes. Secrets and BigQuery credentials stay on the server; the bundle contains none. FastAPI serves the committed build through the existing `/assets` mount, so Vercel and Docker need no Node build. Details: [docs/FRONTEND.md](docs/FRONTEND.md).
+
+## TVmaze catalogue layer
+
+`services/tv/catalogue.py` is an allow-listed adapter over the TVmaze API (cache, stale fallback, embedding, sanitising, persistence); `catalogue_store.py` normalises and upserts entities; `sync.py` runs incremental `/updates`, resumable index ingestion, schedule coverage and backfill; `migrations.py` applies additive, versioned SQLite migrations; `tvmaze_api.py` exposes it under `/api/v1/tvmaze`. Details, data dictionary and sync rules: [docs/TVMAZE.md](docs/TVMAZE.md).
+
 ## Google Cloud architecture
 
 All resources below are **configured in Terraform and validated, but not deployed**.
