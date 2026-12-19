@@ -226,7 +226,7 @@ def test_long_lived_endpoints_use_the_24h_cache(tmp_path):
 def test_stale_copy_is_served_when_upstream_fails(tmp_path):
     c, *_ = cat(tmp_path, {"/shows/1": [(200, t.SHOW), (500, {})]}, max_retries=0)
     c.get("show", 1)
-    c.cache._data = {k: (0, val[1]) for k, val in c.cache._data.items()}          # expire
+    c.cache._data = {k: (-1e12, val[1]) for k, val in c.cache._data.items()}          # expire
     res = c.get("show", 1)
     assert res["meta"]["state"] == "stale" and res["data"]["id"] == 1 and c.stats["/shows/:id"]["stale"] == 1
 

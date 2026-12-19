@@ -13,13 +13,12 @@ var/
 .env
 .env.*
 credentials.json
-service-account*.json
+*service-account*.json
 data-products/target/
 data-products/logs/
 data-products/dbt_packages/
 
 .venv-*/
-!.env.example
 
 # Local tooling state and compiled files
 .vercel/
@@ -31,8 +30,18 @@ coverage.xml
 htmlcov/
 infrastructure/modules/**/.terraform.lock.hcl
 .vercel
-.env*
 
 # Frontend (React) tooling
 frontend/node_modules/
 *.tsbuildinfo
+
+# Dependencies, build caches and cloud credentials
+node_modules/
+.next/
+*.pem
+*-credentials*.json
+gcloud-key*.json
+application_default_credentials.json
+
+# Keep the committed template (must come after the .env rules)
+!.env.example

@@ -141,7 +141,7 @@ def test_stale_data_is_flagged_not_hidden(tmp_path):
     svc, _ = t.make(tmp_path, {"/shows/1": [(200, t.SHOW), (500, {})]}, max_retries=0)
     client = TestClient(create_app(object(), svc))
     client.get(f"{B}/shows/1")
-    svc.catalogue.cache._data = {k: (0, v[1]) for k, v in svc.catalogue.cache._data.items()}
+    svc.catalogue.cache._data = {k: (-1e12, v[1]) for k, v in svc.catalogue.cache._data.items()}
     res = client.get(f"{B}/shows/1")
     assert res.status_code == 200 and res.json()["meta"]["state"] == "stale"
     assert "stale" in res.headers["Warning"] and res.headers["Cache-Control"] == "no-store"
