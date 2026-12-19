@@ -73,6 +73,19 @@ Residual risks: in-memory rate limits and caches are per instance; the shared AP
 identity or audit trail); TVmaze content is third-party and is escaped/validated but not otherwise vetted.
 
 
+
+### AWS Lambda deployment
+
+| Control | Implementation | Status |
+| --- | --- | --- |
+| Authentication | The Function URL is public (`AuthType NONE`) because the read API is public; operator/admin/cron routes are authenticated in FastAPI and fail closed. `AWS_LAMBDA_FUNCTION_NAME` counts as production, so `ADMIN_AUTH_REQUIRED=false` is ignored | Implemented and tested (`tests/test_aws_lambda_backend.py`) |
+| Least privilege | The execution role has only `AWSLambdaBasicExecutionRole` (logs); no VPC, no data-store permissions | Configured |
+| Secrets | Passed as `NoEcho` stack parameters into Lambda environment variables; never in the frontend or image. Move to SSM/Secrets Manager for production | Partial |
+| Image | `python:3.11-slim`, ECR scan on push, last 3 images kept | Configured |
+| Abuse and cost | Application rate limits per instance; optional `ReservedConcurrency` cap (needs a raised account quota); 14-day log retention | Partial |
+| Transport | HTTPS Function URL; Vercel `API_ORIGIN` must be `https` | Implemented |
+
+Residual risks: anyone can call the Function URL directly (read-only by design); per-instance rate limits do not bound total invocations, so set a concurrency cap and an AWS Budget alert.
 ### TVmaze catalogue
 
 * Upstream requests are HTTPS only; redirects are followed only to https on the same host; response bodies are size-capped; timeouts, bounded retries with exponential backoff, `Retry-After` on 429 and a shared request budget apply.

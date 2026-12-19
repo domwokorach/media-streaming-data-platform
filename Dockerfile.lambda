@@ -1,0 +1,14 @@
+# FastAPI on AWS Lambda via the AWS Lambda Web Adapter: the same app and port 8080 as the main Dockerfile,
+# reached through a Lambda Function URL. Build for the Lambda architecture (see infrastructure/aws/lambda-api.yml).
+FROM python:3.11-slim
+COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:0.9.1 /lambda-adapter /opt/extensions/lambda-adapter
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PORT=8080 AWS_LWA_PORT=8080 AWS_LWA_READINESS_CHECK_PATH=/healthz \
+    SQLITE_PATH=/tmp/events.db
+WORKDIR /app
+COPY pyproject.toml ./
+COPY services ./services
+COPY pipelines ./pipelines
+COPY dashboard/web ./dashboard/web
+RUN pip install --no-cache-dir '.[cloud]'
+EXPOSE 8080
+CMD ["python", "-m", "uvicorn", "services.ingestion.main:app", "--host", "0.0.0.0", "--port", "8080"]

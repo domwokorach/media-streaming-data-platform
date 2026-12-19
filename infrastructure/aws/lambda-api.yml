@@ -1,0 +1,121 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  media-platform API on AWS Lambda (container image, FastAPI via the Lambda Web Adapter) with an HTTPS Function URL.
+  Designed for the AWS always-free tier: no load balancer, no NAT, no Secrets Manager. Deploy in two steps:
+  (1) with ImageUri empty to create only the ECR repository, (2) push the image, then redeploy with ImageUri set.
+
+Parameters:
+  ImageUri:
+    Type: String
+    Default: ""
+    Description: ECR image URI (with tag or digest) built from Dockerfile.lambda for linux/amd64. Empty creates only the ECR repository.
+  MemorySize:
+    Type: Number
+    Default: 512
+  OperatorApiKey:
+    Type: String
+    NoEcho: true
+    Default: ""
+    Description: Enables POST /api/v1/ingestion/refresh (operator role). Empty keeps those routes closed (fail closed).
+  AdminApiKey:
+    Type: String
+    NoEcho: true
+    Default: ""
+  CronSecret:
+    Type: String
+    NoEcho: true
+    Default: ""
+  ReservedConcurrency:
+    Type: Number
+    Default: -1
+    Description: -1 = none. New accounts can reserve nothing until their concurrency quota is raised above 10; set e.g. 5 to cap cost once allowed.
+
+Conditions:
+  DeployFunction: !Not [!Equals [!Ref ImageUri, ""]]
+  CapConcurrency: !And [!Condition DeployFunction, !Not [!Equals [!Ref ReservedConcurrency, -1]]]
+
+Resources:
+  Repository:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: Delete
+    Properties:
+      RepositoryName: media-platform-lambda
+      EmptyOnDelete: true
+      ImageScanningConfiguration: { ScanOnPush: true }
+      LifecyclePolicy:
+        LifecyclePolicyText: '{"rules":[{"rulePriority":1,"description":"keep last 3","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":3},"action":{"type":"expire"}}]}'
+
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Condition: DeployFunction
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: "sts:AssumeRole" }
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: DeployFunction
+    Properties:
+      LogGroupName: /aws/lambda/media-platform-api
+      RetentionInDays: 14
+
+  ApiFunction:
+    Type: AWS::Lambda::Function
+    Condition: DeployFunction
+    DependsOn: LogGroup
+    Properties:
+      FunctionName: media-platform-api
+      PackageType: Image
+      Code: { ImageUri: !Ref ImageUri }
+      Architectures: [x86_64]
+      MemorySize: !Ref MemorySize
+      Timeout: 30
+      ReservedConcurrentExecutions: !If [CapConcurrency, !Ref ReservedConcurrency, !Ref "AWS::NoValue"]
+      Role: !GetAtt ExecutionRole.Arn
+      Environment:
+        Variables:
+          ADMIN_AUTH_REQUIRED: "true"
+          DASHBOARD_PUBLIC: "true"
+          TV_LAZY_REFRESH: "true"
+          SQLITE_PATH: /tmp/events.db
+          OPERATOR_API_KEY: !Ref OperatorApiKey
+          ADMIN_API_KEY: !Ref AdminApiKey
+          CRON_SECRET: !Ref CronSecret
+
+  FunctionUrl:
+    Type: AWS::Lambda::Url
+    Condition: DeployFunction
+    Properties:
+      TargetFunctionArn: !Ref ApiFunction
+      AuthType: NONE          # public read-only API; every write/admin route is authenticated by the application
+      InvokeMode: BUFFERED
+
+  UrlPermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployFunction
+    Properties:
+      FunctionName: !Ref ApiFunction
+      Action: lambda:InvokeFunctionUrl
+      Principal: "*"
+      FunctionUrlAuthType: NONE
+
+  UrlInvokePermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployFunction
+    Properties:
+      FunctionName: !Ref ApiFunction
+      Action: lambda:InvokeFunction
+      Principal: "*"
+      InvokedViaFunctionUrl: true
+
+Outputs:
+  RepositoryUri:
+    Value: !GetAtt Repository.RepositoryUri
+  ApiOrigin:
+    Condition: DeployFunction
+    Description: Set as API_ORIGIN in Vercel (strip any trailing slash).
+    Value: !GetAtt FunctionUrl.FunctionUrl

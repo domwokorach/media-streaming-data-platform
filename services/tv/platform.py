@@ -254,9 +254,9 @@ def catalogue(service) -> dict:
 
 
 def runtime() -> dict:
-    kind = ("vercel" if os.getenv("VERCEL") else "cloud-run" if os.getenv("K_SERVICE") else "local")
+    kind = ("vercel" if os.getenv("VERCEL") else "cloud-run" if os.getenv("K_SERVICE") else "aws-lambda" if os.getenv("AWS_LAMBDA_FUNCTION_NAME") else "local")
     sha = os.getenv("VERCEL_GIT_COMMIT_SHA") or os.getenv("GIT_COMMIT") or ""
-    return {"runtime": kind, "environment": os.getenv("VERCEL_ENV") or ("production" if kind == "cloud-run" else "development"),
+    return {"runtime": kind, "environment": os.getenv("VERCEL_ENV") or ("production" if kind in ("cloud-run", "aws-lambda") else "development"),
             "commit": sha[:7] or None, "branch": os.getenv("VERCEL_GIT_COMMIT_REF") or None}
 
 

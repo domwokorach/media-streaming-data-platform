@@ -505,6 +505,20 @@ flowchart LR
 * **Warehouse.** Dimensional model in `infrastructure/warehouse.tf` with partitioned and clustered facts and exact de-duplication views.
 * **UI.** `dashboard/web/components.js` is a dependency-free component library (23 components, SVG charts with keyboard-focusable points).
 
+## AWS Lambda backend
+
+```mermaid
+flowchart LR
+  U[Browser] --> V["Vercel · static Vite/React<br/>rewrites /api/*, /healthz, /docs"]
+  V -->|"HTTPS · API_ORIGIN"| FU["Lambda Function URL"]
+  FU --> L["Lambda container<br/>FastAPI :8080 via Web Adapter"]
+  L --> TVM[TVmaze]
+  L --> S[("/tmp SQLite cache")]
+  E["ECR (image)"] -.-> L
+```
+
+The API is a container image on AWS Lambda reached through a public Function URL; Vercel proxies the unchanged `/api/v1/*` contract to it. Chosen over ECS Fargate behind an ALB because it has no fixed monthly cost (no load balancer or idle task) and scales to zero, which suits a portfolio workload; the same image design (`Dockerfile`, port 8080) still runs on ECS if sustained traffic or shared state justifies it. State is ephemeral per instance, so durable history needs BigQuery. `scripts/vercel-build.mjs` fails the build on a missing, non-HTTPS or credentialed `API_ORIGIN`, so a bad value cannot replace the live deployment. See `docs/deployment.md` for the runbook.
+
 ## Security architecture
 
 This is a summary; [SECURITY.md](SECURITY.md) has the full policy and threat model.
