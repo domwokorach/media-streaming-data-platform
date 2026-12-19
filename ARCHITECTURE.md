@@ -505,36 +505,6 @@ flowchart LR
 * **Warehouse.** Dimensional model in `infrastructure/warehouse.tf` with partitioned and clustered facts and exact de-duplication views.
 * **UI.** `dashboard/web/components.js` is a dependency-free component library (23 components, SVG charts with keyboard-focusable points).
 
-## Optional hybrid cloud architecture (Vercel + AWS ECS Fargate)
-
-> Prepared alternative, **not deployed** and not free. The running architecture stays on Vercel Hobby (frontend and FastAPI), which has no AWS cost.
-
-```mermaid
-flowchart LR
-  U[Browser] -->|HTTPS| V["Vercel<br/>static Vite/React build<br/>rewrites /api/*, /healthz, /docs"]
-  V -->|"HTTPS · API_ORIGIN"| ALB["AWS ALB :443<br/>ACM certificate"]
-  ALB -->|"HTTP 8080 · /healthz"| ECS["ECS Fargate<br/>FastAPI"]
-  ECS --> TVM[TVmaze]
-  ECS --> DATA[(SQLite / BigQuery)]
-  SCH["Scheduler (GitHub Actions today;<br/>EventBridge evaluated)"] -->|API key| ALB
-```
-
-* **Frontend:** `scripts/vercel-build.mjs` publishes the committed Vite build (`dashboard/web`) as static files and writes the Vercel routing table. No Python runs on Vercel. The browser only ever calls same-origin `/api/v1/*`, so there is no CORS surface and no secret in the bundle.
-* **Rewrites:** `/api/*`, `/healthz`, `/docs`, `/redoc`, `/openapi.json` and `/snapshot` are proxied to `API_ORIGIN` with method, body and headers intact, so every existing `/api/v1/*` route and its contract is preserved. The build fails if `API_ORIGIN` is missing, not `https`, carries credentials or a path, or is a `vercel.app` host, so a bad value cannot replace a working deployment.
-* **Backend:** the existing container (port 8080) runs as an ECS Fargate service behind an internet-facing ALB (`infrastructure/aws/ecs-alb-https.yml`). The target group is `ip` type, health-checked on `/healthz` (HTTP 200). The task security group accepts 8080 only from the ALB security group; the ALB accepts 443 (and 80, which redirects). TLS is terminated with an ACM certificate (DNS-validated in Route 53 or supplied) on policy `ELBSecurityPolicy-TLS13-1-2-2021-06`.
-* **Cut-over:** the new stack uses a different service name (`media-platform-api-alb`) so the existing `media-platform-api` service (`ecs-public-api.yml`, CIDR-restricted port 8080) keeps running until the new endpoint, the Vercel preview and the checks in `docs/deployment.md` pass. Vercel production keeps serving the current FastAPI-on-Vercel deployment until `API_ORIGIN` is verified.
-* **Application state:** SQLite on a Fargate task is ephemeral and per task. Keep `DesiredCount` at 1 with SQLite as a cache, or set the BigQuery backend for durable shared history before scaling out.
-
-### Scheduled ingestion: EventBridge Scheduler evaluation
-
-| Option | Fit | Cost | Notes |
-| --- | --- | --- | --- |
-| GitHub Actions (`scheduled-ingestion.yml`, current) | Works unchanged against `APP_URL` | $0 | Depends on GitHub; key stored as a repo secret |
-| Vercel Cron (`vercel-build.mjs` config) | Daily safety net; request is proxied to ECS with `Authorization: Bearer $CRON_SECRET` | $0 | Hobby: once per day |
-| **EventBridge Scheduler** | Same-account, no third party; retries and DLQ. Scheduler cannot call HTTPS directly: use an EventBridge **API destination** (Connection holds the operator key in AWS-managed Secrets Manager) or run the job as a one-off ECS task | Scheduler: first 14M invocations/month free; API destination about $0.20 per million; Secrets Manager for the connection about $0.40/month | Recommended once the ALB is live, to remove the GitHub and Vercel dependency |
-
-Recommendation: keep the current schedulers during cut-over, then move to an EventBridge Scheduler to an API destination for `POST /api/v1/ingestion/refresh` and retire the GitHub workflow. Not provisioned; it needs the approval below.
-
 ## Security architecture
 
 This is a summary; [SECURITY.md](SECURITY.md) has the full policy and threat model.
