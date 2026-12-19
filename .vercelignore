@@ -3,3 +3,10 @@ frontend/src
 frontend/*.json
 frontend/*.ts
 frontend/pnpm-lock.yaml
+.env
+.env.*
+!.env.example
+.venv
+.venv-*
+var
+tests

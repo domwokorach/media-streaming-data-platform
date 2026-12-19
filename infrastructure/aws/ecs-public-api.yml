@@ -1,0 +1,72 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Public ingress for the media-platform-api Fargate service: a dedicated security group
+  allowing TCP 8080 only from an authorised CIDR, and an ECS service (replacing standalone
+  tasks) that keeps the API running in public subnets behind the VPC internet gateway.
+
+Parameters:
+  ClusterName:
+    Type: String
+    Default: media-platform-cluster
+  TaskDefinition:
+    Type: String
+    Default: media-platform-task
+    Description: Task definition family (latest ACTIVE revision) or family:revision
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+  SubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Public subnets (route to an internet gateway)
+  AllowedCidr:
+    Type: String
+    AllowedPattern: '^(\d{1,3}\.){3}\d{1,3}/(3[0-2]|[12]?\d)$'
+    ConstraintDescription: Must be a CIDR such as 203.0.113.7/32
+    Description: Authorised source range for TCP 8080. 0.0.0.0/0 is rejected below.
+  DesiredCount:
+    Type: Number
+    Default: 1
+
+Rules:
+  NoOpenToWorld:
+    Assertions:
+      - Assert: !Not [!Equals [!Ref AllowedCidr, "0.0.0.0/0"]]
+        AssertDescription: AllowedCidr must not be 0.0.0.0/0
+
+Resources:
+  ApiSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: media-platform-api - TCP 8080 from authorised CIDR only
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 8080
+          ToPort: 8080
+          CidrIp: !Ref AllowedCidr
+          Description: Authorised client to media-platform-api
+      Tags:
+        - { Key: Name, Value: media-platform-api-sg }
+
+  ApiService:
+    Type: AWS::ECS::Service
+    Properties:
+      ServiceName: media-platform-api
+      Cluster: !Ref ClusterName
+      TaskDefinition: !Ref TaskDefinition
+      LaunchType: FARGATE
+      DesiredCount: !Ref DesiredCount
+      DeploymentConfiguration:
+        MinimumHealthyPercent: 100
+        MaximumPercent: 200
+        DeploymentCircuitBreaker: { Enable: true, Rollback: true }
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: ENABLED
+          Subnets: !Ref SubnetIds
+          SecurityGroups: [!Ref ApiSecurityGroup]
+
+Outputs:
+  SecurityGroupId:
+    Value: !Ref ApiSecurityGroup
+  ServiceName:
+    Value: !GetAtt ApiService.Name
