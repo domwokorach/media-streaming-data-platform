@@ -11,7 +11,7 @@ const GROUPS = [
     ['overview', 'Overview', 'dashboard'], ['weekly', 'Weekly Analytics', 'view_week'], ['monthly', 'Monthly Analytics', 'calendar_view_month'],
     ['yearly', 'Yearly Analytics', 'insights'], ['population', 'Population & Audience', 'public'], ['channels', 'Television Channels', 'live_tv'],
     ['streaming', 'Streaming Platforms', 'play_circle'], ['youtube', 'YouTube Live', 'smart_display'], ['schedule', 'TV Schedule', 'calendar_month'], ['news', 'News', 'newspaper'],
-    ['catalogue', 'Programme Catalogue', 'video_library'], ['audience', 'Audience Analytics', 'monitoring'], ['uk-tv', 'UK Television', 'tv']] },
+    ['catalogue', 'Programme Catalogue', 'video_library'], ['audience', 'Audience Analytics', 'monitoring'], ['reported-audience', 'Reported UK Viewing', 'assessment'], ['uk-tv', 'UK Television', 'tv']] },
   { id: 'platform', label: 'Platform Engineering', items: [
     ['data-catalogue', 'Data Catalogue', 'database'], ['data-products', 'Data Products', 'inventory_2'], ['pipelines', 'Data Pipelines', 'account_tree'],
     ['monitoring', 'API Monitoring', 'speed'], ['quality', 'Data Quality', 'fact_check'], ['infrastructure', 'Infrastructure', 'dns', 'admin'],

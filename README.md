@@ -26,7 +26,7 @@ A cloud-native, event-driven, containerised data platform for synthetic media st
 
 ![Platform overview](docs/screenshots/overview-light.png)
 
-> **Independent portfolio project.** This repository was built by an individual engineer to demonstrate platform and software engineering practice. It is inspired by general media streaming requirements. It is not affiliated with, endorsed by or representative of ITV or any other broadcaster, and it contains no proprietary infrastructure, data or branding. All viewing data is synthetic.
+> **Independent portfolio project.** This repository was built by an individual engineer to demonstrate platform and software engineering practice. It is inspired by general media streaming requirements. It is not affiliated with, endorsed by or representative of ITV or any other broadcaster, and it contains no proprietary infrastructure, data or branding. Ingested viewing events are synthetic. The separate [Reported UK Viewing](docs/REPORTED_UK_VIEWING.md) page uses attributed, publicly reported Barb / Ofcom aggregate statistics, not live audience data.
 
 ## Contents
 
@@ -39,6 +39,7 @@ A cloud-native, event-driven, containerised data platform for synthetic media st
 - [Getting started](#getting-started)
 - [UK TV and streaming data (TVmaze)](#uk-tv-and-streaming-data-tvmaze)
 - [Application endpoints](#application-endpoints)
+- [Reported UK Viewing (Barb / Ofcom)](docs/REPORTED_UK_VIEWING.md)
 - [Docker containerisation](#docker-containerisation)
 - [GitHub Container Registry](#github-container-registry)
 - [Google Cloud deployment](#google-cloud-deployment)

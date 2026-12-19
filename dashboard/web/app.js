@@ -320,6 +320,39 @@ views.audience = async (root) => {
       { h: 'Viewing figures?', f: (r) => (r.provides_viewing_figures ? 'Yes (when data supplied)' : 'No') }, { h: 'Status', f: (r) => r.status.replaceAll('_', ' ') }, { h: 'Rows loaded', f: (r) => fmt(r.rows_loaded) }, { h: 'Licence / attribution', wrap: true, f: (r) => `${r.licence} — ${r.attribution}` }], d.datasets),
     h('p', { style: 'color:var(--mute);font-size:13px' }, src.notice), note(RATING_NOTE, 'info'));
 };
+views['reported-audience'] = async (root) => {
+  const year = state.filters.reportedAudienceYear || 2025;
+  const data = await api('/audience/reported' + qs({ year }));
+  const select = h('select', { 'aria-label': 'Reporting year' }, data.available_years.map((y) => h('option', { value: String(y) }, String(y))));
+  select.value = String(data.period.year);
+  select.addEventListener('change', () => { state.filters.reportedAudienceYear = Number(select.value); render(); });
+  const source = h('a', { href: data.source.url, target: '_blank', rel: 'noopener' }, 'Ofcom Media Nations 2026');
+  root.replaceChildren(
+    note('Official published statistics — not live viewer counts. No provider credentials or demo mode required.', 'info'),
+    U.FilterPanel(h('label', { class: 'fgroup' }, 'Reporting year', select)),
+    h('p', { class: 'sub' }, data.geography, ' · ', data.population, ' · ', data.scope,
+      ' · Report published ', data.source.published_date),
+    h('div', { class: 'cards' },
+      metric('Reporting period', String(data.period.year), 'calendar_month', 'Full calendar year'),
+      metric('Measurement provider', data.source.measurement_provider, 'fact_check', 'Published by Ofcom'),
+      metric('Measurement unit', 'Minutes/day', 'schedule', 'Per person, annual average')),
+    panel('Viewing time by broadcaster', U.SeriesChart({ type: 'grouped-bar',
+      labels: data.broadcasters.map((b) => ({ 'Channel 4': 'Ch 4', 'Channel 5': 'Ch 5', 'Others': 'Other' }[b.name] || b.name)),
+      series: [{ name: 'Linear (live + recorded)', values: data.broadcasters.map((b) => b.linear_minutes) },
+        { name: 'BVoD (on-demand)', values: data.broadcasters.map((b) => b.bvod_minutes) }],
+      unit: ' min/day' }), 'Average daily minutes per person, ages 4+'),
+    table([{ h: 'Broadcaster group', k: 'name' }, { h: 'Linear (min/day)', k: 'linear_minutes' },
+      { h: 'BVoD (min/day)', k: 'bvod_minutes' }], data.broadcasters),
+    data.categories ? panel('UK viewing by service type', U.ChannelBarChart(data.categories, 'name', 'minutes', ' min/day'),
+      '2025 published averages, not concurrent viewers') : note('Service-type breakdown is included for 2025 only.', 'info'),
+    data.categories ? table([{ h: 'Service type', k: 'name', wrap: true }, { h: 'Minutes per day', k: 'minutes' }], data.categories) : null,
+    h('section', { class: 'card' }, h('h3', {}, 'Source and methodology'),
+      h('p', {}, 'Source: ', data.source.measurement_provider, ' as-viewed; ', source, ', figures 11 and 21.'),
+      h('p', {}, h('a', { href: data.source.figures.broadcasters, target: '_blank', rel: 'noopener' }, 'Broadcaster data (figure 21)'), ' · ',
+        h('a', { href: data.source.figures.categories, target: '_blank', rel: 'noopener' }, 'Service type data (figure 11)')),
+      h('ul', {}, data.notes.map((n) => h('li', {}, n))),
+      h('p', {}, 'Snapshot update: manually checked when new reports are published.')));
+};
 views.ingestion = async (root) => {
   const [st, runs] = await Promise.all([api('/status'), api('/ingestion/runs?limit=20')]);
   const key = h('input', { type: 'password', placeholder: 'Operator API key', autocomplete: 'off', 'aria-label': 'Operator API key', value: U.Auth.key() });
@@ -388,7 +421,7 @@ function filterControls(upd) {
 }
 function drawFilters() {
   const bar = $('#filters'); const show = FILTERED.has(current);
-  bar.hidden = !show; if (!show) { bar.replaceChildren(); return; }
+  bar.hidden = !show; if (!show) { bar.replaceChildren(); $('#banner').replaceChildren(); return; }
   const upd = (patch) => { Object.assign(F, patch); if (patch.preset && patch.preset !== 'custom') { F.start = ''; F.end = ''; } saveF(); drawFilters(); render(); };
   const demoOk = state.status && state.status.config.demo_mode_available;
   if (isMobile()) {   // mobile: one compact button that opens the filters in a bottom sheet

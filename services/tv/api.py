@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from . import audience, platform
+from . import audience, platform, public_audience
 from . import brands as brand_registry
 from . import service as service_mod
 from .analytics import NATIONS, Q
@@ -46,6 +46,9 @@ router = APIRouter(prefix="/api/v1")
 
 def _read(request: Request) -> None:
     require(request, cfg(request), "public")
+
+
+router.include_router(public_audience.router, dependencies=[Depends(_read)])
 
 
 # -- health ---------------------------------------------------------------------------------
