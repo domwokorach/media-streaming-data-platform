@@ -235,6 +235,14 @@ flowchart LR
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for context, container, data-flow, CI/CD, security and reliability detail.
 
+## TVmaze catalogue
+
+Full TVmaze coverage (search, lookups, schedules, shows, seasons, episodes, people, credits, updates, embedding) is served through validated, cached routes under `/api/v1/tvmaze`, with new dashboard pages: Broadcasters, Streaming Schedule, People Directory, Search, API Explorer, Data Sources, and programme / episode / person detail pages. Incremental sync (`/updates`, resumable index ingestion), schedule coverage tracking and per-endpoint API monitoring are included. See [docs/TVMAZE.md](docs/TVMAZE.md) and the [endpoint coverage report](docs/TVMAZE_COVERAGE.md). Data © TVmaze, licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) (separate from this project's MIT licence). TVmaze provides no audience figures.
+
+## Frontend (React)
+
+The default dashboard at `/` is a React + TypeScript app shell (Vite, Tailwind, shadcn/ui, ReUI, TanStack Table, Recharts, Google Material Symbols): collapsible sidebar, breadcrumbs, command search, reporting-period picker, provider status, refresh and light/dark themes, with responsive layouts from 320px phones to 1920px monitors. About 25 pages are React; the rest are hosted from the original dashboard inside the shell until migrated. The original dashboard remains at `/?legacy=1`. Source is in `frontend/`; the build is committed to `dashboard/web/react`, so FastAPI, Docker and Vercel serve it with no Node step. Commands, the component report, tested API connections and deployment notes are in [docs/FRONTEND.md](docs/FRONTEND.md).
+
 ## Repository structure
 
 ```text

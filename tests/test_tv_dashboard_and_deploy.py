@@ -13,11 +13,12 @@ from tests.tv_support import make_service
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "dashboard" / "web"
 SECTIONS = ["Overview", "Weekly Analytics", "Monthly Analytics", "Yearly Analytics", "Population & Audience", "Television Channels",
-            "Streaming Platforms", "YouTube Live", "TV Schedule", "News", "Programme Catalogue", "Audience Analytics", "UK Television", "Data Catalogue",
+            "Streaming Platforms", "YouTube Live", "TV Schedule", "News", "Programme Catalogue", "Audience Analytics", "UK Television Overview", "Data Catalogue",
             "Data Products", "Data Pipelines", "API Monitoring", "Data Quality", "Infrastructure", "Deployment History", "System Health",
-            "Settings", "Documentation", "Theme Preferences"]
-NAV_GROUPS = ["Analytics", "Platform Engineering", "Administration"]
-JS_FILES = ["theme-init.js", "components.js", "ui-extra.js", "ui-shell.js", "views-platform.js", "views-providers.js", "app.js"]
+            "Settings", "Documentation", "Theme Preferences", "Broadcasters", "Streaming Schedule", "People Directory", "Search",
+            "API Explorer", "Data Sources", "Programme Details", "Episode Details", "Cast and Crew Profile"]
+NAV_GROUPS = ["Analytics", "TVmaze Catalogue", "Platform Engineering", "Administration"]
+JS_FILES = ["theme-init.js", "components.js", "ui-extra.js", "ui-shell.js", "views-platform.js", "views-providers.js", "views-tvmaze.js", "app.js"]
 
 
 def all_js() -> str:
@@ -27,9 +28,11 @@ def all_js() -> str:
 def test_dashboard_served_to_browsers_and_json_to_clients(tmp_path):
     svc, _ = make_service(tmp_path)
     c = TestClient(create_app(object(), svc))
-    html = c.get("/", headers={"accept": "text/html"})
+    shell = c.get("/", headers={"accept": "text/html"})
+    assert shell.status_code == 200 and "react-app" in shell.text and "/assets/react/app.js" in shell.text      # the React shell is the default page
+    html = c.get("/?legacy=1", headers={"accept": "text/html"})
     assert html.status_code == 200 and "text/html" in html.headers["content-type"]
-    assert "Media Streaming" in html.text and all(f"/assets/{f}" in html.text for f in ("app.js", "components.js", "ui-extra.js", "ui-shell.js", "views-platform.js", "views-providers.js", "tokens.css", "shell.css"))
+    assert "Media Streaming" in html.text and all(f"/assets/{f}" in html.text for f in ("app.js", "components.js", "ui-extra.js", "ui-shell.js", "views-platform.js", "views-providers.js", "views-tvmaze.js", "tokens.css", "shell.css"))
     assert c.get("/", headers={"accept": "application/json"}).json()["status"] == "operational"
     assert c.get("/dashboard").status_code == 200 and c.get("/snapshot").status_code == 200
     assert c.get("/assets/app.js").status_code == 200 and c.get("/assets/app.css").status_code == 200
@@ -129,7 +132,7 @@ def test_design_tokens_match_the_specified_palette():
     dark = css.split("[data-theme=dark]")[1]
     for token, lv, dv in [("background", "#F8FAFC", "#09090B"), ("surface", "#FFFFFF", "#18181B"), ("surface-2", "#F1F5F9", "#27272A"),
                           ("primary", "#2563EB", "#60A5FA"), ("text", "#0F172A", "#FAFAFA"), ("text-2", "#64748B", "#A1A1AA"),
-                          ("border", "#E2E8F0", "#3F3F46"), ("success", "#16A34A", "#4ADE80"), ("warning", "#D97706", "#FBBF24"),
+                          ("border", "#E2E8F0", "#3F3F46"), ("success", "#059669", "#34D399"), ("warning", "#D97706", "#FBBF24"),
                           ("error", "#DC2626", "#F87171"), ("info", "#0284C7", "#38BDF8")]:
         assert re.search(rf"--{re.escape(token)}:{lv};", light), (token, lv)
         assert re.search(rf"--{re.escape(token)}:{dv};", dark), (token, dv)

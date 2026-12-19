@@ -32,3 +32,7 @@ htmlcov/
 infrastructure/modules/**/.terraform.lock.hcl
 .vercel
 .env*
+
+# Frontend (React) tooling
+frontend/node_modules/
+*.tsbuildinfo

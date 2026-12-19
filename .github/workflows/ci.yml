@@ -5,6 +5,28 @@ on:
 permissions:
   contents: read
 jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+      - name: The committed build must match the sources (Vercel and Docker serve dashboard/web/react as committed)
+        working-directory: .
+        run: git diff --exit-code --stat dashboard/web/react
   python:
     runs-on: ubuntu-latest
     steps:
@@ -39,7 +61,7 @@ jobs:
         with:
           node-version: '22'
       - run: pip install -e '.[dev]'
-      - run: node --check dashboard/web/app.js
+      - run: node --check dashboard/web/app.js && node --check dashboard/web/views-tvmaze.js
       - name: Responsive layout checks in a real browser (overflow, overlap, logos, N/A states)
         run: |
           pip install playwright

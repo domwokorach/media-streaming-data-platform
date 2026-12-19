@@ -8,12 +8,13 @@ import random
 import time
 from collections.abc import Callable
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.parse import urlencode, urlparse
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .config import Settings
 from .logging_setup import log
 from .ratelimit import UpstreamThrottle
+from .validate import endpoint_template
 
 logger = logging.getLogger("tv.client")
 USER_AGENT = "media-streaming-data-platform/0.2 (+https://github.com/domwokorach/media-streaming-data-platform)"
@@ -32,13 +33,30 @@ class NotFound(UpstreamError):
     pass
 
 
+class _SameHostHttps(HTTPRedirectHandler):
+    """TVmaze answers /lookup/shows with a 301 to /shows/:id. Follow redirects only to https on the same host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        old, new = urlparse(req.full_url), urlparse(newurl)
+        if new.scheme != "https" or new.hostname != old.hostname:
+            raise HTTPError(req.full_url, code, "refusing cross-host or non-HTTPS redirect", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_opener = build_opener(_SameHostHttps)
+MAX_BODY_BYTES = 40_000_000     # /schedule/full is ~2 MB today; anything an order of magnitude larger is refused
+
+
 def urllib_transport(url: str, timeout: float) -> tuple[int, dict, bytes]:
     if not url.startswith("https://"):
         raise OSError("refusing non-HTTPS upstream URL")  # also rules out file:// and custom schemes
     request = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
     try:
-        with urlopen(request, timeout=timeout) as response:  # noqa: S310  # nosec B310 - https enforced above
-            return response.status, dict(response.headers), response.read()
+        with _opener.open(request, timeout=timeout) as response:  # noqa: S310  # nosec B310 - https enforced above
+            body = response.read(MAX_BODY_BYTES + 1)
+            if len(body) > MAX_BODY_BYTES:
+                raise OSError("upstream response too large")
+            return response.status, dict(response.headers), body
     except HTTPError as exc:
         return exc.code, dict(exc.headers or {}), exc.read() or b""
 
@@ -56,7 +74,7 @@ class TVmazeClient:
     # -- core ---------------------------------------------------------------------------
     def get(self, path: str, **params) -> object:
         query = {k: v for k, v in params.items() if v is not None}
-        url = f"{self.settings.tvmaze_url}{path}" + (f"?{urlencode(query)}" if query else "")
+        url = f"{self.settings.tvmaze_url}{path}" + (f"?{urlencode(query, doseq=True)}" if query else "")
         attempts = self.settings.max_retries + 1
         last: Exception | None = None
         for attempt in range(attempts):
@@ -68,7 +86,7 @@ class TVmazeClient:
             except (URLError, OSError, TimeoutError) as exc:
                 error = type(exc).__name__
             latency = (time.monotonic() - started) * 1000
-            self.on_request({"endpoint": path, "status": status, "latency_ms": round(latency, 1),
+            self.on_request({"endpoint": endpoint_template(path), "status": status, "latency_ms": round(latency, 1),
                              "ok": status is not None and 200 <= status < 300, "error": error})
             if status is not None and 200 <= status < 300:
                 try:

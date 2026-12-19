@@ -427,8 +427,12 @@ class Analytics:
     def broadcasters(self, q: Q) -> dict:
         from . import platform
         rng, prev = self.frame(q)
+        lazy = self.svc.settings.tvmaze_enabled and self.svc.settings.lazy_refresh
+        fill = None
+        if lazy:       # fetch a bounded number of never-ingested dates so a selected period is not left empty
+            fill = self.svc.ensure_period(rng, prev if q.compare else None)
         cards = platform.broadcaster_cards(self.svc, q, rng, prev, self)
-        return self.envelope(q, rng, prev, {"items": cards, "audience_available": False,
+        return self.envelope(q, rng, prev, {"items": cards, "audience_available": False, "backfill": fill,
                                             "note": "Broadcaster figures group the discovered channels; audience figures are N/A "
                                                     "unless a real measurement source supplies them."},
                              [self.schedule_prov(rng)])

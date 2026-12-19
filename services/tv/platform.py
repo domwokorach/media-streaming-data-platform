@@ -35,29 +35,66 @@ def brands(service, names: list[str]) -> dict:
             "channel_match": {n: m["basis"] for n, m in matched.items()}}
 
 
+def _group_id(row: dict) -> str | None:
+    """Broadcaster for a stored channel: the verified upstream id recorded at ingestion wins, then the name rules."""
+    if row.get("broadcaster_id"):
+        return row["broadcaster_id"]
+    g = broadcaster_for(row["channel"])
+    return g["id"] if g else None
+
+
 def broadcaster_cards(service, q, rng, prev, analytics) -> list[dict]:
-    """One card per broadcaster group, aggregated from the discovered channels (no double-counted programmes)."""
+    """One card per broadcaster group, aggregated from the discovered channels (no double-counted programmes).
+
+    Each card carries the schedule *coverage* of the selected period. A period that has not been ingested yields
+    ``data_state="not_ingested"`` and null figures (never a confirmed zero); a partly ingested one is flagged ``partial``.
+    """
+    from .timeutil import iso, utcnow
     ext = analytics.ext
+    store = service.store
+    country = service.settings.country
+    cov = store.coverage(rng.start.isoformat(), rng.end.isoformat(), country=country)
+    pcov = store.coverage(prev.start.isoformat(), prev.end.isoformat(), country=country) if q.compare else None
+    tv_cov = cov["kinds"]["tv"]["coverage_pct"]
+    state = ("complete" if tv_cov == 100.0 else "not_ingested" if not tv_cov else "partial")
     stats = ext.channel_stats(rng, "tv")
+    stream = [c for c in ext.channel_stats(rng, "streaming") if c.get("availability_scope") == "uk"]
     pstats = {c["channel"]: c for c in ext.channel_stats(prev, "tv")}
     daily = ext.daily_by_channel(rng, "tv")
+    now = iso(utcnow())
     out = []
     for b in BROADCASTERS:
-        chans = [c for c in stats if (g := broadcaster_for(c["channel"])) and g["id"] == b["id"]]
+        chans = [c for c in stats if _group_id(c) == b["id"]]
         names = [c["channel"] for c in chans]
+        services = [c for c in stream if _group_id(c) == b["id"]]
         by_day: dict[str, int] = {}
         for r in daily:
             if r["channel"] in names:
                 by_day[r["date"]] = by_day.get(r["date"], 0) + r["broadcasts"]
         broadcasts = sum(c["broadcasts"] for c in chans)
         prev_b = sum(pstats[n]["broadcasts"] for n in names if n in pstats) if q.compare else None
+        prev_h = round(sum(pstats[n]["minutes"] for n in names if n in pstats) / 60, 1) if q.compare else None
+        known = state != "not_ingested"
+        upcoming = ext.upcoming_for_channels(names, now)
         out.append({"id": b["id"], "name": b["name"], "domain": b["domain"], "logo": logo(service.settings, b["domain"]),
-                    "channels": sorted(names), "channel_count": len(names),
-                    "programmes": ext.distinct_programmes(rng, names) if names else 0, "broadcasts": broadcasts,
-                    "scheduled_hours": round(sum(c["minutes"] for c in chans) / 60, 1),
-                    "previous_broadcasts": prev_b,
-                    "change_pct": (round(100 * (broadcasts - prev_b) / prev_b, 1) if prev_b else None),
+                    "channels": sorted(names), "channel_count": len(names) if known else None,
+                    "programmes": (ext.distinct_programmes(rng, names) if names else 0) if known else None,
+                    "broadcasts": broadcasts if known else None,
+                    "scheduled_hours": round(sum(c["minutes"] for c in chans) / 60, 1) if known else None,
+                    "previous_broadcasts": prev_b, "previous_scheduled_hours": prev_h,
+                    "change_pct": (round(100 * (broadcasts - prev_b) / prev_b, 1) if prev_b and known else None),
                     "sparkline": [by_day[d] for d in sorted(by_day)],
+                    "upcoming_programmes": upcoming["programmes"], "upcoming_broadcasts": upcoming["broadcasts"],
+                    "genres": ext.genres_for_channels(rng, names)[:8] if known else [],
+                    "streaming_services": sorted(c["channel"] for c in services),
+                    "streaming_broadcasts": sum(c["broadcasts"] for c in services),
+                    "data_state": state,
+                    "coverage": {"state": cov["state"], "tv_pct": tv_cov, "streaming_pct": cov["kinds"]["streaming"]["coverage_pct"],
+                                 "days": cov["days"], "tv_days_ingested": cov["kinds"]["tv"]["complete_days"],
+                                 "previous_tv_pct": pcov["kinds"]["tv"]["coverage_pct"] if pcov else None},
+                    "coverage_note": {"complete": "Schedule ingested for every day in this period.",
+                                      "partial": "Schedule ingested for only some days in this period: figures are lower bounds, not totals.",
+                                      "not_ingested": "The schedule for this period has not been ingested. This is not a confirmed absence of broadcasts."}[state],
                     "audience_viewers": None, "audience_share_pct": None,
                     "audience_note": "Channel audiences overlap and are never summed into a broadcaster total."})
     return out

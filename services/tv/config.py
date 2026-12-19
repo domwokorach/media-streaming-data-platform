@@ -80,6 +80,8 @@ class Settings:
     cron_secret: str = field(default="", repr=False)
     youtube_api_key: str = field(default="", repr=False)
     bigquery_credentials_json: str = field(default="", repr=False)   # service-account key JSON; only for hosts without ADC (e.g. Vercel)
+    updates_max_refresh: int = 25               # entities re-fetched per /updates sync run (the rest stay queued)
+    index_pages_per_run: int = 2                # /shows and /people index pages ingested per run (resumable)
     brandfetch_enabled: bool = False
     news_enabled: bool = True
     brandfetch_client_id: str = ""  # public by design (it appears in image URLs); not a secret
@@ -120,6 +122,8 @@ class Settings:
             youtube_poll_background=_bool("YOUTUBE_POLL_BACKGROUND", not _serverless()),
             youtube_search_enabled=_bool("YOUTUBE_SEARCH_DISCOVERY", not _serverless()),
             history_retention_days=_int("HISTORY_RETENTION_DAYS", 35, 7),
+            updates_max_refresh=_int("TVMAZE_UPDATES_MAX_REFRESH", 25, 1),
+            index_pages_per_run=_int("TVMAZE_INDEX_PAGES_PER_RUN", 2, 1),
             brandfetch_enabled=_bool("BRANDFETCH_ENABLED", False),
             news_enabled=_bool("NEWS_ENABLED", True),
             brandfetch_client_id=_env("BRANDFETCH_CLIENT_ID", "").strip(),

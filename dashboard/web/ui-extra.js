@@ -262,11 +262,11 @@ function ChartCard(o) {
 
 /* Compact broadcaster card. `noData` (the selected period has no stored schedule) shows N/A instead of fabricated zeros. */
 function BroadcasterCard(b, onAnalytics, selected, opts = {}) {
-  const noData = !!opts.noData, hasSchedule = !noData && (b.broadcasts > 0 || b.channel_count > 0);
+  const noData = !!opts.noData || b.data_state === 'not_ingested', partial = b.data_state === 'partial', hasSchedule = !noData && (b.broadcasts > 0 || b.channel_count > 0);
   const chans = b.channels.slice(0, 4), more = b.channels.length - chans.length;
   const num = (v, d) => (noData || v == null ? 'N/A' : fmt(v, d));
   const metric = (label, value, hint) => h('div', { class: 'bm', title: hint || null }, h('dt', {}, label), h('dd', { class: value === 'N/A' ? 'na' : '' }, value));
-  const status = noData ? ['No data for selected period', 'warn', 'event_busy'] : hasSchedule ? ['Schedule data available', 'ok', 'check_circle'] : ['No scheduled broadcasts', 'neutral', 'remove_circle'];
+  const status = noData ? ['Schedule not ingested for this period', 'warn', 'event_busy'] : partial ? ['Partial schedule coverage (lower bound)', 'warn', 'event_available'] : hasSchedule ? ['Schedule data available', 'ok', 'check_circle'] : ['No scheduled broadcasts', 'neutral', 'remove_circle'];
   const change = !noData && b.change_pct != null ? h('span', { class: 'chg ' + (b.change_pct >= 0 ? 'up' : 'down') }, icon(b.change_pct >= 0 ? 'arrow_upward' : 'arrow_downward'), `${Math.abs(b.change_pct)}% vs previous period`) : null;
   return h('article', { class: 'card broadcaster-card bcard' + (selected ? ' sel' : ''), 'aria-label': `${b.name} broadcaster card` },
     h('div', { class: 'bc-head' }, BrandLogo(b, { size: 'card' }), h('div', { class: 'bc-id' }, h('h3', {}, b.name), h('small', {}, b.domain))),
@@ -275,6 +275,9 @@ function BroadcasterCard(b, onAnalytics, selected, opts = {}) {
       metric('Programmes', num(b.programmes)), metric('Scheduled broadcasts', num(b.broadcasts)),
       metric('Available channels', num(b.channel_count), chans.length ? b.channels.join(', ') : 'No channels in the schedule for this period'), metric('Scheduled hours', num(b.scheduled_hours, 1)),
       metric('Audience viewers', 'N/A', b.audience_note), metric('Audience share', 'N/A', b.audience_note)),
+    b.coverage ? h('small', { class: 'bc-cov', title: b.coverage_note }, `Schedule coverage ${b.coverage.tv_pct == null ? 'N/A' : b.coverage.tv_pct + '%'} of ${b.coverage.days} days`) : null,
+    !noData && b.upcoming_programmes != null ? h('small', { class: 'bc-cov' }, `${fmt(b.upcoming_programmes)} upcoming programmes`) : null,
+    !noData && b.genres && b.genres.length ? h('div', { class: 'bc-extra', 'aria-label': `${b.name} genres` }, b.genres.slice(0, 3).map((g) => h('span', { class: 'badge' }, `${g.genre} ${g.programmes}`))) : null,
     chans.length ? h('div', { class: 'chan-list', 'aria-label': `${b.name} channels` }, [...chans.map((c) => h('span', { class: 'tag' }, c)), ...(more > 0 ? [h('span', { class: 'tag' }, `+${more}`)] : [])]) : null,
     h('div', { class: 'actions' }, h('button', { class: 'btn', 'aria-pressed': String(!!selected), onclick: () => onAnalytics(b), 'aria-label': `View analytics for ${b.name}` }, icon('analytics'), 'View analytics')));
 }

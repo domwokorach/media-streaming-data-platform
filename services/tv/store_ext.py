@@ -176,7 +176,8 @@ class Ext:
         return self._run("SELECT COALESCE(e.network, e.streaming_platform) AS channel, "  # nosec B608
                          "MAX(e.schedule_kind) AS kind, COUNT(*) AS broadcasts, COUNT(DISTINCT e.programme_id) AS "
                          "programmes, COALESCE(SUM(e.runtime),0) AS minutes, ROUND(AVG(e.runtime),1) AS avg_runtime, "
-                         "MAX(e.country) AS country FROM tv_episodes e WHERE " + w +
+                         "MAX(e.country) AS country, MAX(e.broadcaster_id) AS broadcaster_id, MAX(e.availability_scope) AS availability_scope "
+                         "FROM tv_episodes e WHERE " + w +
                          " AND COALESCE(e.network, e.streaming_platform) IS NOT NULL GROUP BY 1 "
                          "ORDER BY broadcasts DESC, channel", p)
 
@@ -185,6 +186,30 @@ class Ext:
         marks = ",".join("?" for _ in channel_names)
         return self._run("SELECT COUNT(DISTINCT e.programme_id) AS n FROM tv_episodes e WHERE " + w +  # nosec B608
                          f" AND COALESCE(e.network, e.streaming_platform) IN ({marks})", [*p, *channel_names])[0]["n"]
+
+    def genres_for_channels(self, rng: Range, channel_names: list[str]) -> list[dict]:
+        """Programme distribution by genre (distinct programmes per genre) for the given channels."""
+        if not channel_names:
+            return []
+        w, p = self._cond(rng)
+        marks = ",".join("?" for _ in channel_names)
+        rows = self._run("SELECT DISTINCT p.programme_id AS pid, p.genres AS genres FROM tv_episodes e JOIN tv_programmes p "  # nosec B608
+                         "ON p.programme_id=e.programme_id WHERE " + w +
+                         f" AND COALESCE(e.network, e.streaming_platform) IN ({marks})", [*p, *channel_names])
+        counts: dict[str, int] = {}
+        for r in rows:
+            for g in (r["genres"] or "").split("|"):
+                if g:
+                    counts[g] = counts.get(g, 0) + 1
+        return [{"genre": g, "programmes": n} for g, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))]
+
+    def upcoming_for_channels(self, channel_names: list[str], now_utc: str) -> dict:
+        if not channel_names:
+            return {"programmes": 0, "broadcasts": 0}
+        marks = ",".join("?" for _ in channel_names)
+        r = self._run("SELECT COUNT(DISTINCT e.programme_id) AS programmes, COUNT(*) AS broadcasts FROM tv_episodes e "  # nosec B608
+                      f"WHERE e.airstamp > ? AND COALESCE(e.network, e.streaming_platform) IN ({marks})", [now_utc, *channel_names])[0]
+        return {"programmes": r["programmes"], "broadcasts": r["broadcasts"]}
 
     def hour_profile(self, rng: Range, channel_name=None, kind=None) -> list[dict]:
         w, p = self._cond(rng, channel_name, kind)

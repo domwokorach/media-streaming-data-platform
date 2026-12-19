@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 from pydantic import ValidationError
 
+from .brands import broadcaster_for
 from .client import NotFound, TVmazeClient, UpstreamError
 from .config import Settings
 from .logging_setup import log
@@ -40,6 +41,21 @@ def epoch_to_iso(value: int | None) -> str | None:
     return iso(datetime.fromtimestamp(value, timezone.utc)) if value else None
 
 
+def availability_scope(show: Show, kind: str) -> str | None:
+    """Where a broadcast is available, from the channel's own country. Never inferred from the schedule queried.
+
+    A streaming service with no country is a *global* service: TVmaze listing it in the UK schedule does not confirm
+    it can be watched in the UK, so it is not reported as UK availability.
+    """
+    ch = (show.webChannel or show.network) if kind == "streaming" else (show.network or show.webChannel)
+    if ch is None:
+        return None
+    code = (ch.country.code if ch.country and ch.country.code else None)
+    if code is None:
+        return "global" if ch is show.webChannel else "unknown"
+    return "uk" if code.upper() == "GB" else "other_local"
+
+
 def programme_row(show: Show, ingested_at: str) -> dict:
     channel = show.network or show.webChannel
     country = None
@@ -57,6 +73,13 @@ def programme_row(show: Show, ingested_at: str) -> dict:
         "image": (show.image.original or show.image.medium) if show.image else None,
         "source_url": show.url, "premiered": show.premiered, "ingested_at": ingested_at,
         "last_updated": epoch_to_iso(show.updated), "_has_channel": channel is not None,
+        "source_updated": show.updated, "official_site": show.officialSite, "show_type": show.type, "ended": show.ended,
+        "imdb_id": show.externals.imdb if show.externals else None,
+        "thetvdb_id": show.externals.thetvdb if show.externals else None,
+        "tvrage_id": show.externals.tvrage if show.externals else None,
+        "image_medium": show.image.medium if show.image else None,
+        "channel_id": channel.id if channel else None,
+        "channel_kind": ("network" if show.network else "web") if channel else None,
     }
 
 
@@ -72,6 +95,15 @@ def episode_row(ep: Episode, show: Show, kind: str, tz: str, ingested_at: str) -
         "runtime": ep.runtime or prog["runtime"], "description": plain_text(ep.summary),
         "image": (ep.image.original or ep.image.medium) if ep.image else None, "source_url": ep.url,
         "ingested_at": ingested_at, "last_updated": prog["last_updated"],
+        "channel_id": (show.webChannel.id if kind == "streaming" and show.webChannel else
+                       show.network.id if show.network else show.webChannel.id if show.webChannel else None),
+        "channel_kind": ("web" if kind == "streaming" and show.webChannel else "network" if show.network else
+                         "web" if show.webChannel else None),
+        "availability_scope": availability_scope(show, kind),
+        "broadcaster_id": (b["id"] if (b := broadcaster_for(
+            prog["streaming_platform"] if kind == "streaming" else prog["network"],
+            "web" if kind == "streaming" else "network",
+            show.webChannel.id if kind == "streaming" and show.webChannel else show.network.id if show.network else None)) else None),
     }
 
 
@@ -142,7 +174,9 @@ class Pipeline:
             except UpstreamError as exc:
                 failures += 1
                 errors.append(str(exc))
+                self.store.record_coverage(kind, country or "GLOBAL", date, "failed", error=str(exc)[:200])
                 continue
+            self.store.record_coverage(kind, country or "GLOBAL", date, "complete", items=len(part["episodes"]))
             programmes.update(part["programmes"])
             episodes.update(part["episodes"])
             rejected += part["rejected"]
