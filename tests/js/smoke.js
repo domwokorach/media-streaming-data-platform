@@ -20,9 +20,11 @@ const DEMO = process.argv[3] === 'demo';
   let failed = false;
   for (const s of SECTIONS) {
     w.location.hash = '#/' + s;
-    await new Promise((r) => setTimeout(r, 3000));
     const main = w.document.querySelector('#main');
-    const ok = main.children.length > 0 && main.querySelectorAll('.skel').length === 0;
+    const rendered = () => main.children.length > 0 && main.querySelectorAll('.skel').length === 0;
+    await new Promise((r) => setTimeout(r, 3000));
+    for (let t = 0; t < 22 && !rendered(); t++) await new Promise((r) => setTimeout(r, 1000));   // a cold server can take several seconds on its first aggregation
+    const ok = rendered();
     console.log(`${ok ? 'PASS' : 'FAIL'} ${s}`); failed ||= !ok;
   }
   const toasts = [...w.document.querySelectorAll('.toast')].map((t) => t.textContent);
