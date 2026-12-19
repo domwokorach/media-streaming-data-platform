@@ -32,36 +32,6 @@ The container image serves the TV dashboard on its `PORT` (8080).
   secrets `APP_URL` and `OPERATOR_API_KEY`. Nothing runs as a background thread inside Vercel.
 * For durable shared history use BigQuery (below); SQLite on Vercel is a cache, not a system of record.
 
-## Hybrid: Vercel + ECS Fargate
-
-Status: **optional and not used; it costs money (ALB and Fargate have no free tier).** The free default is Vercel Hobby serving the frontend and FastAPI together, with `vercel.json` unchanged. To adopt this option, point `buildCommand` in `vercel.json` at `node scripts/vercel-build.mjs` and set `API_ORIGIN`. The existing deployment (FastAPI on Vercel, standalone ECS service `media-platform-api`) is untouched until every check below passes.
-
-### Estimated additional AWS cost (approximate, us-east-1 on-demand list prices; confirm in the AWS Pricing Calculator for your region)
-
-| Item | Monthly |
-| --- | --- |
-| Application Load Balancer (about 730 h x $0.0225) | about $16.40 |
-| Load balancer capacity units (about 1 LCU at low traffic, $0.008/h) | about $6 |
-| Public IPv4 addresses on the ALB (2 AZs x $0.005/h) | about $7.30 |
-| ACM public certificate | $0 |
-| Route 53 hosted zone (only if a new zone is needed) + queries | about $0.50 |
-| Data transfer out (first 100 GB/month free across services, then about $0.09/GB) | $0 to a few dollars |
-| **Steady state total** | **about $30 to $35** |
-| Second Fargate service during cut-over (e.g. 0.25 vCPU / 0.5 GB), until the old service is removed | about $9 to $12 while both run |
-| EventBridge Scheduler (if adopted) | about $0 (free tier) |
-
-The tasks already run; the new service replaces the old one, so Fargate cost is unchanged after cut-over. Approval is required before provisioning.
-
-### Runbook
-
-1. **Credentials.** `aws sts get-caller-identity` must succeed for the intended account and region. Do not continue otherwise.
-2. **Inspect.** `aws ecs describe-task-definition --task-definition media-platform-task` (container name, port 8080, `secrets` for the keys, log group); `aws ec2 describe-subnets` (two public AZs); confirm the domain and hosted zone.
-3. **Review.** `aws cloudformation deploy --no-execute-changeset ...` or `create-change-set`, then review.
-4. **Provision** (after approval): `aws cloudformation deploy --template-file infrastructure/aws/ecs-alb-https.yml --stack-name media-platform-https --parameter-overrides VpcId=... AlbSubnetIds=... TaskSubnetIds=... DomainName=api.example.com HostedZoneId=...`. Use a new stack name; leave the old one running.
-5. **Verify AWS side:** certificate `ISSUED`; target group healthy (`aws elbv2 describe-target-health`); `curl -fsS https://api.example.com/healthz` returns `{"status":"ok"}`; `curl -I http://api.example.com` redirects to HTTPS; port 8080 on the task's public IP times out (security group closed).
-6. **Preview.** `vercel deploy --build-env API_ORIGIN=https://api.example.com`; verify `/`, `/healthz`, `/api/v1/status`, `/api/v1/tv/...` through the preview URL; confirm an unauthenticated `POST /api/v1/ingestion/refresh` returns 401 and a keyed one succeeds.
-7. **Promote.** Add `API_ORIGIN` (and `LOGO_CDN_HOST=cdn.brandfetch.io` if the backend has logos enabled, so the static pages' CSP allows them) to the Production environment and promote the verified preview (`vercel promote`); roll back with `vercel rollback`. Then repeat the checks on the production domain.
-8. **Retire** the old ECS stack and remove the Vercel-hosted Python env vars once production is verified.
 
 ## Docker
 

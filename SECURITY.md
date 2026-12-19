@@ -73,18 +73,6 @@ Residual risks: in-memory rate limits and caches are per instance; the shared AP
 identity or audit trail); TVmaze content is third-party and is escaped/validated but not otherwise vetted.
 
 
-### Hybrid deployment (Vercel frontend, ECS Fargate API)
-
-| Control | Implementation | Status |
-| --- | --- | --- |
-| Transport | Browser to Vercel: HTTPS. Vercel to ALB: HTTPS only (`API_ORIGIN` must be `https`); ALB port 80 redirects to 443; TLS 1.2/1.3 policy; ACM certificate for a verified domain | Configured; not yet deployed |
-| Network | Task security group allows TCP 8080 only from the ALB security group (no CIDR rule); the ALB is the only public entry; invalid headers are dropped | Configured; not yet deployed |
-| Server-side authentication | `POST /api/v1/ingestion/refresh`, `/api/v1/ingestion/cron`, `/api/v1/admin/*` and the sync endpoints require an API key or the cron secret, checked in FastAPI, and fail closed. Rewriting does not weaken this: the proxy forwards `X-API-Key` and `Authorization` untouched | Implemented and tested (`tests/test_tv_api.py`) |
-| Secrets | `ADMIN_API_KEY`, `OPERATOR_API_KEY`, `CRON_SECRET` live only in the ECS task definition (`secrets` from Secrets Manager or SSM). Vercel needs only `API_ORIGIN` (not secret). The static bundle contains no key | Design; verify after deploy |
-| Build safety | The Vercel build rejects an unset, non-HTTPS, credentialed, path-bearing or `vercel.app` `API_ORIGIN` | Implemented and tested (`tests/test_hybrid_deploy.py`) |
-| Browser headers | CSP (`connect-src 'self'`), `nosniff`, HSTS, `X-Frame-Options: SAMEORIGIN` set on static responses by Vercel; the backend sets its own on proxied responses | Implemented |
-
-Residual risks: the ALB is reachable from the whole internet, so the API's own rate limits and key checks are the control (consider AWS WAF rate rules); a caller who finds the ALB hostname can bypass Vercel, which is acceptable because the API is public read-only by design. Client-IP rate limiting uses `X-Real-IP`; this is only trustworthy where a trusted proxy sets it, so it is per-proxy-hop on this topology. Using the ALB-appended `X-Forwarded-For` is a recommended follow-up. Operator and admin keys are bearer secrets: rotate on exposure.
 ### TVmaze catalogue
 
 * Upstream requests are HTTPS only; redirects are followed only to https on the same host; response bodies are size-capped; timeouts, bounded retries with exponential backoff, `Retry-After` on 429 and a shared request budget apply.
