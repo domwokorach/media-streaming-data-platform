@@ -489,6 +489,19 @@ curl localhost:8000/api/v1/tv/schedule?limit=3
 curl -X POST -H "X-API-Key: $ADMIN_API_KEY" localhost:8000/api/v1/ingestion/refresh
 ```
 
+## Optional hybrid deployment (Vercel + AWS ECS Fargate)
+
+> **Not in use.** The live deployment is the free one: Vercel Hobby serves the static frontend and the FastAPI API together (`vercel.json` is unchanged). The AWS option below is paid (ALB and Fargate have no free tier) and is kept only as a prepared alternative.
+
+The frontend (Vite, React, TypeScript, Tailwind, shadcn/ui, ReUI) is published as a static site on Vercel; the FastAPI backend runs on AWS ECS Fargate (port 8080) behind an HTTPS Application Load Balancer. Vercel proxies `/api/*`, `/healthz` and `/docs` to `API_ORIGIN`, so `/api/v1/*` is unchanged and no secret is ever in the frontend.
+
+```bash
+API_ORIGIN=https://api.example.com node scripts/vercel-build.mjs   # what Vercel runs (vercel.json buildCommand)
+aws cloudformation deploy --template-file infrastructure/aws/ecs-alb-https.yml --stack-name media-platform-https ...
+```
+
+Set `API_ORIGIN` in the Vercel project (Preview, then Production). Full runbook, cost estimate and verification checklist: [docs/deployment.md](docs/deployment.md#hybrid-vercel--ecs-fargate); design: [ARCHITECTURE.md](ARCHITECTURE.md#hybrid-cloud-architecture-vercel--aws-ecs-fargate); controls: [SECURITY.md](SECURITY.md).
+
 Configuration is in [.env.example](.env.example); deployment (Vercel, Docker, Terraform, scheduling) is in
 [docs/deployment.md](docs/deployment.md). The earlier synthetic-event snapshot page remains available at `/snapshot`.
 
