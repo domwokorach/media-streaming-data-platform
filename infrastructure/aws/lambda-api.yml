@@ -102,6 +102,10 @@ Resources:
                   Action: s3:PutObject
                   Resource: !Sub arn:${AWS::Partition}:s3:::${OfcomBucket}/${BarbPrefix}*
                 - !Ref AWS::NoValue
+              # Fetched TVmaze schedule days, so a cold instance restores history instead of re-requesting it (services/tv/archive.py).
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub arn:${AWS::Partition}:s3:::${OfcomBucket}/tv/schedule/*
 
   LogGroup:
     Type: AWS::Logs::LogGroup
@@ -132,6 +136,7 @@ Resources:
           OPERATOR_API_KEY: !Ref OperatorApiKey
           ADMIN_API_KEY: !Ref AdminApiKey
           CRON_SECRET: !Ref CronSecret
+          SCHEDULE_ARCHIVE_S3_BUCKET: !Ref OfcomBucket
           OFCOM_S3_BUCKET: !Ref OfcomBucket
           OFCOM_AWS_REGION: eu-west-2
           OFCOM_PROCESSED_PREFIX: !Ref OfcomProcessedPrefix

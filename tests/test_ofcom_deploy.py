@@ -21,9 +21,10 @@ def test_lambda_role_reads_only_the_ofcom_bucket_and_never_uses_wildcard_resourc
     assert not re.search(r"Action:\s*['\"]?(\*|s3:\*)", TEMPLATE)
     # PutObject exists only on the two processed prefixes, each behind its own condition: the raw files (barb/raw/, bucket root) are read-only
     puts = [m.start() for m in re.finditer("s3:PutObject", TEMPLATE)]
-    assert len(puts) == 2
+    assert len(puts) == 3          # the third is the TVmaze schedule archive, a fixed prefix of its own
     assert "SharedOfcomCache" in TEMPLATE[puts[0] - 200:puts[0]] and "${OfcomProcessedPrefix}*" in TEMPLATE[puts[0]:puts[0] + 200]
     assert "PersistBarb" in TEMPLATE[puts[1] - 200:puts[1]] and "${BarbPrefix}*" in TEMPLATE[puts[1]:puts[1] + 200]
+    assert "${OfcomBucket}/tv/schedule/*" in TEMPLATE[puts[2]:puts[2] + 200]
     assert "Default: barb/processed/" in TEMPLATE and "Default: processed/ofcom/" in TEMPLATE
 
 

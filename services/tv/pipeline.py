@@ -138,8 +138,8 @@ def transform(items: object, kind: str, tz: str, ingested_at: str, seen: set[int
 
 
 class Pipeline:
-    def __init__(self, settings: Settings, client: TVmazeClient, store: Store, sink=None):
-        self.s, self.client, self.store, self.sink = settings, client, store, sink
+    def __init__(self, settings: Settings, client: TVmazeClient, store: Store, sink=None, archive=None):
+        self.s, self.client, self.store, self.sink, self.archive = settings, client, store, sink, archive
 
     def _plan(self, mode: str, dates: list[str] | None = None) -> list[tuple[str, str | None, str | None]]:
         """Return (kind, country, date) fetches for the mode."""
@@ -209,7 +209,7 @@ class Pipeline:
             self.store.upsert_episodes(list(episodes.values()))
             if self.sink:
                 self._sink(list(programmes.values()), list(episodes.values()), errors)
-        if slices and self.s.archive_writes and hasattr(self.sink, "write_schedule_slices"):
+        if slices and self.s.archive_writes and self.archive is not None:
             self._archive(slices, errors)
         self.store.finish_run(run_id, status, programmes=len(programmes), episodes=len(episodes),
                               rejected=rejected, duplicates=duplicates,
@@ -250,7 +250,7 @@ class Pipeline:
     def _archive(self, slices: list[dict], errors: list[str]) -> None:
         """Share fetched slices with every other instance. Failure never fails ingestion; the local store already has the data."""
         try:
-            self.sink.write_schedule_slices(slices)
+            self.archive.write_schedule_slices(slices)
         except Exception as exc:
             errors.append(f"archive: {type(exc).__name__}")
             log(logger, logging.ERROR, "schedule_archive_write_failed", error=type(exc).__name__)

@@ -58,7 +58,9 @@ class Settings:
     max_retries: int = 3
     max_backoff_seconds: int = 30               # ceiling for one retry wait, including a server-sent Retry-After
     max_wait_seconds: int = 45                  # total time one upstream call may spend sleeping between retries
-    schedule_archive: bool = True               # read per-day schedule slices from the shared warehouse when the local store lacks them
+    schedule_archive_bucket: str = ""           # S3 bucket holding per-day schedule slices; empty disables the shared archive
+    schedule_archive_prefix: str = "tv/schedule/"
+    schedule_archive_region: str = "eu-west-2"
     archive_writes: bool = False                # write slices to the warehouse; on by default only on deployed hosts
     cache_ttl: int = 3600
     timezone: str = "Europe/London"
@@ -108,7 +110,9 @@ class Settings:
             max_retries=_int("API_MAX_RETRIES", 3),
             max_backoff_seconds=_int("API_MAX_BACKOFF", 30, 1),
             max_wait_seconds=_int("API_MAX_WAIT", 45, 1),
-            schedule_archive=_bool("SCHEDULE_ARCHIVE", True),
+            schedule_archive_bucket=_env("SCHEDULE_ARCHIVE_S3_BUCKET", "").strip(),
+            schedule_archive_prefix=_env("SCHEDULE_ARCHIVE_PREFIX", "tv/schedule/").strip().lstrip("/"),
+            schedule_archive_region=_env("SCHEDULE_ARCHIVE_REGION", "eu-west-2"),
             archive_writes=_bool("SCHEDULE_ARCHIVE_WRITES", _production()),
             cache_ttl=_int("API_CACHE_TTL", 3600),
             timezone=_env("APP_TIMEZONE", cls.timezone),

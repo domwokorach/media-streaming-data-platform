@@ -92,7 +92,7 @@ def test_future_days_are_pending_not_missing(tmp_path):
 def test_pipeline_archives_fetched_slices_when_writes_enabled(tmp_path):
     sink = FakeSink()
     svc, _ = make_service(tmp_path, archive_writes=True)
-    svc.pipeline.sink = sink
+    svc.pipeline.archive = sink
     d = (_today() - timedelta(days=3)).isoformat()
     assert svc.refresh("api", "backfill", [d])["status"] == "success"
     assert {(s["kind"], s["schedule_date"]) for s in sink.written} == {("tv", d), ("streaming", d)}
@@ -103,7 +103,7 @@ def test_pipeline_archives_fetched_slices_when_writes_enabled(tmp_path):
 def test_pipeline_never_archives_by_default(tmp_path):
     sink = FakeSink()
     svc, _ = make_service(tmp_path)          # archive_writes defaults to off: local development never writes to production storage
-    svc.pipeline.sink = sink
+    svc.pipeline.archive = sink
     svc.refresh("api", "backfill", [(_today() - timedelta(days=3)).isoformat()])
     assert sink.written == []
 
@@ -111,13 +111,13 @@ def test_pipeline_never_archives_by_default(tmp_path):
 def test_cold_instance_restores_slices_from_the_archive(tmp_path):
     src, _ = make_service(tmp_path / "a" if (tmp_path / "a").mkdir() is None else tmp_path, archive_writes=True)
     sink = FakeSink()
-    src.pipeline.sink = sink
+    src.pipeline.archive = sink
     d = (_today() - timedelta(days=3)).isoformat()
     src.refresh("api", "backfill", [d])
     cold_dir = tmp_path / "cold"
     cold_dir.mkdir()
     cold, transport = make_service(cold_dir)
-    cold.pipeline.sink = FakeSink(sink.written)
+    cold.pipeline.archive = FakeSink(sink.written)
     assert cold.store.day_states(d, d)[d] == "missing"
     res = cold.hydrate_range(d, d)
     assert res["status"] == "restored" and res["restored_slices"] == 2
@@ -129,11 +129,11 @@ def test_cold_instance_restores_slices_from_the_archive(tmp_path):
 
 def test_archive_failure_is_remembered_and_not_retried_every_view(tmp_path):
     svc, _ = make_service(tmp_path)
-    svc.pipeline.sink = FakeSink(fail=True)
+    svc.pipeline.archive = FakeSink(fail=True)
     d = (_today() - timedelta(days=3)).isoformat()
     assert svc.hydrate_range(d, d)["status"] == "failed"
     assert svc.hydrate_range(d, d)["status"] == "skipped"
-    assert svc.pipeline.sink.reads == 1
+    assert svc.pipeline.archive.reads == 1
 
 
 def test_rate_limit_stops_the_run_and_leaves_days_missing_not_failed(tmp_path):

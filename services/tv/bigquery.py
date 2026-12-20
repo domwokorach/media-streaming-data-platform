@@ -165,42 +165,6 @@ class BigQuerySink:
             self._stream(table, rows, ids)
 
 
-    # -- schedule archive: one row per fetched (kind, country, date) slice, so a cold serverless instance can rebuild its store ------
-    ARCHIVE_TABLE = "tv_schedule_archive"
-    ARCHIVE_COLUMNS = ("kind", "country", "schedule_date", "items", "fetched_at", "payload")
-
-    def _ensure_archive_table(self) -> None:
-        from google.cloud import bigquery
-        ref = f"{self.dataset}.{self.ARCHIVE_TABLE}"
-        schema = [bigquery.SchemaField("kind", "STRING", mode="REQUIRED"), bigquery.SchemaField("country", "STRING", mode="REQUIRED"),
-                  bigquery.SchemaField("schedule_date", "DATE", mode="REQUIRED"), bigquery.SchemaField("items", "INTEGER"),
-                  bigquery.SchemaField("fetched_at", "TIMESTAMP", mode="REQUIRED"), bigquery.SchemaField("payload", "STRING")]
-        table = bigquery.Table(ref, schema=schema)
-        table.time_partitioning = bigquery.TimePartitioning(field="schedule_date")
-        self.client.create_table(table, exists_ok=True)
-
-    def write_schedule_slices(self, slices: list[dict]) -> int:
-        """Append fetched schedule slices with a batch load job (free, atomic, works in the sandbox). Latest fetch wins on read."""
-        if not slices:
-            return 0
-        self._ensure_archive_table()
-        rows = [{c: sl[c] for c in self.ARCHIVE_COLUMNS} for sl in slices]
-        job = self.client.load_table_from_json(rows, f"{self.dataset}.{self.ARCHIVE_TABLE}", job_config=self._load_config())
-        job.result(timeout=90)
-        return len(rows)
-
-    def read_schedule_slices(self, date_from: str, date_to: str, timeout: float = 25) -> list[dict]:
-        """Newest fetch of every slice in the inclusive range. Read-only."""
-        from google.cloud import bigquery
-        sql = (f"SELECT kind, country, CAST(schedule_date AS STRING) AS schedule_date, items, "  # nosec B608 - dataset validated at construction
-               f"FORMAT_TIMESTAMP('%Y-%m-%dT%H:%M:%SZ', fetched_at) AS fetched_at, payload FROM `{self.dataset}.{self.ARCHIVE_TABLE}` "
-               "WHERE schedule_date BETWEEN @date_from AND @date_to "
-               "QUALIFY ROW_NUMBER() OVER (PARTITION BY kind, country, schedule_date ORDER BY fetched_at DESC) = 1")
-        cfg = bigquery.QueryJobConfig(query_parameters=[
-            bigquery.ScalarQueryParameter("date_from", "DATE", date_from), bigquery.ScalarQueryParameter("date_to", "DATE", date_to)])
-        return [dict(row) for row in self.client.query(sql, job_config=cfg).result(timeout=timeout)]
-
-
 def build_sink(settings: Settings):
     if not settings.bigquery_dataset:
         return None

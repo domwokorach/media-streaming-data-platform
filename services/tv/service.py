@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from . import audience, platform, sources
 from .analytics import Analytics
+from .archive import build_archive
 from .bigquery import build_sink
 from .cache import TTLCache
 from .catalogue import Catalogue
@@ -63,11 +64,12 @@ def programme_out(row: dict) -> dict:
 
 class TVService:
     def __init__(self, settings: Settings, store: Store | None = None, client: TVmazeClient | None = None,
-                 sink=None):
+                 sink=None, archive=None):
         self.settings = settings
         self.store = store or Store(settings.db_path)
         self.client = client or TVmazeClient(settings, on_request=self.store.record_request)
-        self.pipeline = Pipeline(settings, self.client, self.store, sink if sink is not None else build_sink(settings))
+        self.pipeline = Pipeline(settings, self.client, self.store, sink if sink is not None else build_sink(settings),
+                                 archive if archive is not None else build_archive(settings))
         self.cache = TTLCache(settings.cache_ttl)          # programme-detail results (composed from catalogue responses)
         self.catalogue = Catalogue(self)
         self.syncer = Syncer(self)
@@ -120,8 +122,8 @@ class TVService:
         A cold serverless instance has an empty SQLite file; the archive is how it recovers history without asking TVmaze
         for every day again. Failures and empty answers are remembered for a while so a page view never hammers BigQuery.
         """
-        sink, s = self.pipeline.sink, self.settings
-        if not (s.schedule_archive and sink is not None and hasattr(sink, "read_schedule_slices")):
+        sink, s = self.pipeline.archive, self.settings
+        if sink is None:
             return {"status": "disabled", "restored_slices": 0}
         missing = [d for d, st in self.store.day_states(start, end, country=s.country).items() if st != "complete"]
         if not missing:

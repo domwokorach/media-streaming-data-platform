@@ -144,8 +144,7 @@ class ProviderBook:
         d["details"] = {"schedule_days_fetched": bounds["complete"], "first_schedule_day": bounds["first"],
                         "last_schedule_day": bounds["last"], "failed_slices": bounds["failed"], "rate_limited_recently": limited,
                         "storage": ("per-instance store restored from the shared warehouse archive"
-                                    if svc.pipeline.sink is not None and hasattr(svc.pipeline.sink, "read_schedule_slices")
-                                    and s.schedule_archive else "this instance only (not shared; history is lost on restart)")}
+                                    if svc.pipeline.archive is not None else "this instance only (not shared; history is lost on restart)")}
         if not s.tvmaze_enabled:
             d.update(state="provider_disabled", message="TVmaze is switched off (TVMAZE_ENABLED=false). No UK schedule data will be loaded.")
         elif limited and (not runs or runs[0]["status"] != "success"):
