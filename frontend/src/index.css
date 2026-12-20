@@ -55,7 +55,7 @@
 }
 
 /* shadcn/ReUI components read --chart-N and a few unprefixed names directly. */
-:root { --chart-1: var(--c1); --chart-2: var(--c2); --chart-3: var(--c3); --chart-4: var(--c4); --chart-5: var(--c5); }
+:root { --chart-1: var(--c1); --chart-2: var(--c2); --chart-3: var(--c3); --chart-4: var(--c4); --chart-5: var(--c5); --chart-6: var(--c6); }
 
 @layer base {
   :where(.msdp-react, .msdp-react *, [data-slot], [data-slot] *, [data-slot]::before, [data-slot]::after) { box-sizing: border-box; border: 0 solid var(--border); }

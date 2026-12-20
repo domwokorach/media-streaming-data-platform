@@ -5,8 +5,9 @@ import {
   ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig,
 } from "@/components/ui/chart"
 import { EmptyBlock } from "@/components/states"
+import { compact } from "@/lib/format"
 
-const PALETTE = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)"]
+const PALETTE = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)", "var(--chart-6)"]
 
 export interface ScoreDatum { key: string; label: string; value: number | null; detail?: string }
 
@@ -59,9 +60,9 @@ export interface BarSeries { key: string; label: string }
  * comparisons. `unit` and `period` are always shown so values are never read on the wrong scale; incompatible measurements
  * must be given separate charts by the caller.
  */
-export function BarTrend({ title, description, data, xKey, series, unit = "", period, source, empty, layout = "vertical", height = 240, valueFormat, stacked = false }: {
+export function BarTrend({ title, description, data, xKey, series, unit = "", period, source, empty, layout = "vertical", height = 240, valueFormat, stacked = false, compactAxis = false }: {
   title: string; description?: string; data: Record<string, string | number | null>[]; xKey: string; series: BarSeries[]; unit?: string
-  period?: string; source?: ReactNode; empty?: string; stacked?: boolean; /** "horizontal" draws bars lengthwise (long labels); default draws columns */ layout?: "vertical" | "horizontal"; height?: number; valueFormat?: (v: number) => string
+  period?: string; source?: ReactNode; empty?: string; stacked?: boolean; /** abbreviate the value axis (1.2m) so large figures fit; the tooltip keeps the full value */ compactAxis?: boolean; /** "horizontal" draws bars lengthwise (long labels); default draws columns */ layout?: "vertical" | "horizontal"; height?: number; valueFormat?: (v: number) => string
 }) {
   const config: ChartConfig = {}
   series.forEach((s, i) => { config[s.key] = { label: s.label, color: PALETTE[i % PALETTE.length] } })
@@ -79,7 +80,7 @@ export function BarTrend({ title, description, data, xKey, series, unit = "", pe
             <BarChart accessibilityLayer data={data} layout={horizontal ? "vertical" : "horizontal"} margin={{ top: 8, right: 8, bottom: 4, left: horizontal ? 8 : 0 }}>
               <CartesianGrid vertical={horizontal} horizontal={!horizontal} />
               {horizontal ? <YAxis dataKey={xKey} type="category" tickLine={false} axisLine={false} width={96} /> : <XAxis dataKey={xKey} tickLine={false} axisLine={false} tickMargin={8} interval="preserveStartEnd" />}
-              {horizontal ? <XAxis type="number" tickLine={false} axisLine={false} /> : <YAxis tickLine={false} axisLine={false} width={44} />}
+              {horizontal ? <XAxis type="number" tickLine={false} axisLine={false} tickFormatter={compactAxis ? compact : undefined} /> : <YAxis tickLine={false} axisLine={false} width={compactAxis ? 56 : 44} tickFormatter={compactAxis ? compact : undefined} />}
               <ChartTooltip cursor={false} content={<ChartTooltipContent indicator="dot" formatter={(value, name) => (
                 <div className="flex w-full items-center justify-between gap-3">
                   <span className="flex items-center gap-1.5">
@@ -109,9 +110,9 @@ const tooltipRow = (config: ChartConfig, unit: string, fmtVal: (v: number) => st
 const num = (v: number) => v.toLocaleString("en-GB", { maximumFractionDigits: 1 })
 
 /** Line or stacked-area trend over time. Gaps (null) stay gaps; the unit, period and source are always printed. */
-export function TrendChart({ title, description, data, xKey, series, unit = "", period, source, empty, kind = "line", height = 260 }: {
+export function TrendChart({ title, description, data, xKey, series, unit = "", period, source, empty, kind = "line", height = 260, valueFormat, compactAxis = false }: {
   title: string; description?: string; data: Record<string, string | number | null>[]; xKey: string; series: BarSeries[]; unit?: string; period?: string
-  source?: ReactNode; empty?: string; kind?: "line" | "area"; height?: number
+  source?: ReactNode; empty?: string; kind?: "line" | "area"; height?: number; valueFormat?: (v: number) => string; compactAxis?: boolean
 }) {
   const config: ChartConfig = {}
   series.forEach((s, i) => { config[s.key] = { label: s.label, color: PALETTE[i % PALETTE.length] } })
@@ -125,8 +126,8 @@ export function TrendChart({ title, description, data, xKey, series, unit = "", 
             <Chart accessibilityLayer data={data} margin={{ top: 8, right: 8, bottom: 4, left: 0 }}>
               <CartesianGrid vertical={false} />
               <XAxis dataKey={xKey} tickLine={false} axisLine={false} tickMargin={8} minTickGap={24} />
-              <YAxis tickLine={false} axisLine={false} width={44} />
-              <ChartTooltip content={<ChartTooltipContent indicator="line" formatter={tooltipRow(config, unit, num)} />} />
+              <YAxis tickLine={false} axisLine={false} width={compactAxis ? 56 : 44} tickFormatter={compactAxis ? compact : undefined} />
+              <ChartTooltip content={<ChartTooltipContent indicator="line" formatter={tooltipRow(config, valueFormat ? "" : unit, valueFormat ?? num)} />} />
               {series.map((s) => kind === "area"
                 ? <Area key={s.key} dataKey={s.key} type="monotone" stackId="a" stroke={`var(--color-${s.key})`} fill={`var(--color-${s.key})`} fillOpacity={0.35} connectNulls={false} />
                 : <Line key={s.key} dataKey={s.key} type="monotone" stroke={`var(--color-${s.key})`} strokeWidth={2} dot={data.length < 20} connectNulls={false} strokeDasharray={s.key.startsWith("previous") ? "4 4" : undefined} />)}

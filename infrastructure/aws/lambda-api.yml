@@ -30,7 +30,22 @@ Parameters:
     Default: -1
     Description: -1 = none. New accounts can reserve nothing until their concurrency quota is raised above 10; set e.g. 5 to cap cost once allowed.
 
+  OfcomBucket:
+    Type: String
+    Default: media-streaming-ofcom-data
+    Description: Bucket holding the five Ofcom datasets at its root. The function role gets read-only access to those objects.
+  OfcomProcessedPrefix:
+    Type: String
+    Default: processed/ofcom/
+    Description: Key prefix where processed Ofcom analytics are shared between Lambda instances. Empty disables it (each instance caches in /tmp). PutObject is granted on this prefix only.
+  BarbPrefix:
+    Type: String
+    Default: barb/processed/
+    Description: Key prefix where every imported Barb period is persisted (Lambda's disk is ephemeral). Empty disables persistence, so history would be lost on a cold start. The raw CSV under barb/raw/ is read-only to the function.
+
 Conditions:
+  SharedOfcomCache: !Not [!Equals [!Ref OfcomProcessedPrefix, ""]]
+  PersistBarb: !Not [!Equals [!Ref BarbPrefix, ""]]
   DeployFunction: !Not [!Equals [!Ref ImageUri, ""]]
   CapConcurrency: !And [!Condition DeployFunction, !Not [!Equals [!Ref ReservedConcurrency, -1]]]
 
@@ -55,6 +70,31 @@ Resources:
           - { Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: "sts:AssumeRole" }
       ManagedPolicyArns:
         - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      # Production credentials come from this role (Boto3 default chain); no access key exists anywhere. Least privilege:
+      # read the Ofcom objects, list the bucket (so a missing key is a 404 rather than a 403) and, only if enabled, write the processed prefix.
+      Policies:
+        - PolicyName: ofcom-datasets-read
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub arn:${AWS::Partition}:s3:::${OfcomBucket}/*
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !Sub arn:${AWS::Partition}:s3:::${OfcomBucket}
+              - !If
+                - SharedOfcomCache
+                - Effect: Allow
+                  Action: s3:PutObject
+                  Resource: !Sub arn:${AWS::Partition}:s3:::${OfcomBucket}/${OfcomProcessedPrefix}*
+                - !Ref AWS::NoValue
+              - !If
+                - PersistBarb
+                - Effect: Allow
+                  Action: s3:PutObject
+                  Resource: !Sub arn:${AWS::Partition}:s3:::${OfcomBucket}/${BarbPrefix}*
+                - !Ref AWS::NoValue
 
   LogGroup:
     Type: AWS::Logs::LogGroup
@@ -73,7 +113,7 @@ Resources:
       Code: { ImageUri: !Ref ImageUri }
       Architectures: [x86_64]
       MemorySize: !Ref MemorySize
-      Timeout: 30
+      Timeout: 60      # a cold instance without the shared cache streams and aggregates the 73 MB CSV (~7 s locally)
       ReservedConcurrentExecutions: !If [CapConcurrency, !Ref ReservedConcurrency, !Ref "AWS::NoValue"]
       Role: !GetAtt ExecutionRole.Arn
       Environment:
@@ -85,6 +125,11 @@ Resources:
           OPERATOR_API_KEY: !Ref OperatorApiKey
           ADMIN_API_KEY: !Ref AdminApiKey
           CRON_SECRET: !Ref CronSecret
+          OFCOM_S3_BUCKET: !Ref OfcomBucket
+          OFCOM_AWS_REGION: eu-west-2
+          OFCOM_PROCESSED_PREFIX: !Ref OfcomProcessedPrefix
+          OFCOM_BARB_PREFIX: !Ref BarbPrefix
+          OFCOM_BARB_KEY: barb/raw/Weekly-Viewing-Summary-Report.csv
 
   FunctionUrl:
     Type: AWS::Lambda::Url

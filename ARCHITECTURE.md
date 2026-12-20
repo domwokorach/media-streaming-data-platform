@@ -14,11 +14,12 @@ Related documents: [README.md](README.md), [SECURITY.md](SECURITY.md), [ADR 0001
 6. [Data architecture](#data-architecture)
 7. [Infrastructure architecture](#infrastructure-architecture)
 8. [CI/CD architecture](#cicd-architecture)
-9. [Security architecture](#security-architecture)
-10. [Reliability and scalability](#reliability-and-scalability)
-11. [Observability architecture](#observability-architecture)
-12. [Architecture decisions](#architecture-decisions)
-13. [Known limitations](#known-limitations)
+9. [Ofcom data pipeline (Amazon S3)](#ofcom-data-pipeline-amazon-s3)
+10. [Security architecture](#security-architecture)
+11. [Reliability and scalability](#reliability-and-scalability)
+12. [Observability architecture](#observability-architecture)
+13. [Architecture decisions](#architecture-decisions)
+14. [Known limitations](#known-limitations)
 
 ## Architecture overview
 
@@ -518,6 +519,51 @@ flowchart LR
 ```
 
 The API is a container image on AWS Lambda reached through a public Function URL; Vercel proxies the unchanged `/api/v1/*` contract to it. Chosen over ECS Fargate behind an ALB because it has no fixed monthly cost (no load balancer or idle task) and scales to zero, which suits a portfolio workload; the same image design (`Dockerfile`, port 8080) still runs on ECS if sustained traffic or shared state justifies it. State is ephemeral per instance, so durable history needs BigQuery. `scripts/vercel-build.mjs` fails the build on a missing, non-HTTPS or credentialed `API_ORIGIN`, so a bad value cannot replace the live deployment. See `docs/deployment.md` for the runbook.
+
+## Ofcom data pipeline (Amazon S3)
+
+```mermaid
+flowchart LR
+  s3[("S3 media-streaming-ofcom-data<br/>5 files, bucket root")] -->|HEAD every OFCOM_CHECK_INTERVAL| svc["OfcomService<br/>single flight per dataset"]
+  s3 -->|stream 1 MiB buffer / read-only xlsx| pipe["pipeline.ingest<br/>validate, profile, aggregate"]
+  svc -->|ETag or size changed| pipe
+  pipe --> cache[("AnalyticsCache<br/>memory, /tmp disk, optional S3 prefix")]
+  svc --> cache
+  cache --> api["FastAPI /api/v1/ofcom/*"]
+  api --> ui["React: Ofcom Analytics<br/>Shadcn UI, Tailwind, ReUI"]
+```
+
+**Components** (`services/ofcom/`): `s3.py` (Boto3 client, error codes, streaming adapter), `datasets.py` (registry and expected schemas),
+`readers.py` (CSV stream, Excel), `schema.py` (header validation, column profile), `processors.py` (one per dataset), `pipeline.py`
+(`ingest`), `cache.py`, `service.py` (read-through, freshness), `analytics.py` (pure filters), `api.py`, `cli.py`.
+
+**Barb from S3.** `barb_s3.py` wraps the existing importer: `inspect` (units/universe/definitions proven against the file's own numbers) → period start from an
+operator or sidecar (never inferred) → ledger check (SHA-256 + ETag) → `import_summary` into SQLite → durable copy in `barb/processed/periods/*.json`; a cold
+instance restores those files before serving audience reads. Changes use `change.comparability` (same type, length, basis, universe).
+
+**Decisions**
+
+| Decision | Reason |
+| --- | --- |
+| Stream the 73 MB CSV and keep only aggregates | 308k rows are reduced to ≈ 1.5 MB of JSON; memory stays flat (≈ 100 MB process peak measured), so a 512 MB Lambda is enough |
+| Cache keyed by S3 ETag + size, verified by one HEAD per interval | Large files are not downloaded per request; a replaced file is picked up within the interval without a deploy |
+| Failed S3 checks never overwrite good data; invalid files produce an `invalid` record that is not served as data | A transient outage or a bad upload must not blank the dashboard or publish wrong numbers |
+| No estimation: `-` is missing, unavailable datasets are omitted with a warning, KPIs are single published rows | The data is official statistics; inventing or summing across incompatible bases would mislead |
+| Inferred units are flagged (`unit_basis: inferred`) | PSB spend and radio revenue carry no unit in the files |
+| IAM role in production, named profile locally, `OFCOM_AWS_PROFILE` ignored on Lambda | No long-lived key exists anywhere; settings hold no secret field (tested) |
+| Barb file with no dates is never imported | A guessed period would make every change calculation wrong; the upload time is not a reporting period |
+| Content-hash ledger + explicit `replace` | Re-uploads cannot double-count; a corrected file is a recorded revision, not a silent overwrite |
+| Optional shared processed cache (`OFCOM_PROCESSED_PREFIX`) | Lets a cold Lambda instance skip the big download; needs `s3:PutObject` on that prefix only, so it is off by default |
+
+**Failure behaviour.** S3 unreachable with cache → `200` with `freshness.state = stale` and the error code; without cache → `503` + `Retry-After`;
+schema failure → `502` naming the failed checks; one PSB file missing → the other file's charts with a warning.
+
+**Security.** Public routes are read-only; `/status` omits bucket, profile and credentials; `POST /ofcom/refresh` requires an operator key and is rate
+limited with the other write routes. The Lambda role grants `s3:GetObject`/`s3:ListBucket` on this bucket only (template test asserts no wildcard resources).
+
+**Known limitations.** Units for PSB spend and radio revenue are inferred, not stated by Ofcom. Licence terms are not stated in the files. The
+`media-platform` local profile is an AWS root login session (see README). Reporting periods are years as published; the files do not say whether they are
+calendar or financial years (only the radio file name says calendar).
 
 ## Security architecture
 
