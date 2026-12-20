@@ -26,6 +26,10 @@
 
 ![Weekly Analytics dashboard: scheduled broadcasts over time compared with the previous period](docs/images/weekly-analytics.webp)
 
+![Television Channels dashboard: channels discovered in the TVmaze schedule, grouped by broadcaster, with audience figures shown as N/A](docs/images/television-channels.webp)
+
+![Yearly Analytics dashboard: monthly scheduled broadcasts with year-over-year comparison and an incomplete-history notice](docs/images/yearly-analytics.webp)
+
 ![Ofcom Analytics dashboard: industry revenue, spend and output headline figures from Ofcom datasets](docs/images/ofcom-analytics.webp)
 
 > **Independent portfolio project.** Built by an individual engineer to demonstrate platform and software engineering practice. It is not affiliated with, endorsed by or representative of any broadcaster or data provider, and contains no proprietary infrastructure or data. Ingested viewing events are synthetic.
