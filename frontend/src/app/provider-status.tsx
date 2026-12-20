@@ -1,4 +1,5 @@
 import { AlertTriangleIcon, CheckCircle2Icon, CircleDashedIcon, InfoIcon, XCircleIcon } from "lucide-react"
+import { useEffect } from "react"
 import type { ComponentType } from "react"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Button } from "@/components/ui/button"
@@ -14,7 +15,14 @@ const SEV: Record<string, Sev> = {
 
 /** Connection state is always conveyed by an icon shape AND a text label, never colour alone. */
 export function ProviderStatus() {
-  const { data, error } = useApi<Providers>("/providers")
+  const { data, error, reload } = useApi<Providers>("/providers")
+  // A cold serverless instance may still be on its first fetches: re-check every 5 s until the status has settled.
+  const unsettled = data != null && ["connecting", "synchronising"].includes(data.overall.state)
+  useEffect(() => {
+    if (!unsettled) return
+    const t = window.setTimeout(reload, 5000)
+    return () => window.clearTimeout(t)
+  }, [unsettled, data, reload])
   const overall = error && !data ? { severity: "bad", state_label: "API unreachable", message: error.message } : data?.overall
   const sev = SEV[overall?.severity ?? "neutral"] ?? SEV.neutral
   const Icon = sev.icon

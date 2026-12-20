@@ -135,3 +135,23 @@ def test_unsettled_and_failed_states_are_not_edge_cacheable(tmp_path):
     svc.youtube._last_attempt = 0
     r = c.get("/api/youtube/live")
     assert r.headers["cache-control"].startswith("public") and r.json()["diagnostic"]["state"] == "connected"
+
+
+def test_provider_status_warms_tvmaze_and_youtube_on_a_cold_instance(tmp_path):
+    """The header status must not report 'connecting' just because no data endpoint has run on this instance yet."""
+    svc = build(tmp_path, YouTube(), tvmaze_enabled=False)
+    assert svc.youtube.book.row("youtube-live") is None
+    out = svc.provider_status()
+    yt = next(p for p in out["providers"] if p["id"] == "youtube-live")
+    assert yt["state"] == "no_active_livestream" and out["overall"]["state"] != "connecting"
+
+
+def test_providers_route_is_not_edge_cacheable_while_connecting(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from services.ingestion.main import create_app
+    svc = build(tmp_path, YouTube(), dashboard_public=True, youtube_enabled=False, tvmaze_enabled=True, lazy_refresh=False)
+    c = TestClient(create_app(object(), svc))
+    r = c.get("/api/v1/providers")
+    state = r.json()["overall"]["state"]
+    assert (state in ("connecting", "synchronising")) == (r.headers["cache-control"] == "no-store")

@@ -377,8 +377,11 @@ def refresh_rankings(request: Request) -> dict:
 def providers(request: Request, response: Response) -> dict:
     """Eleven possible states with a plain-language message, last success, refresh frequency and source. Contains no secrets."""
     _read(request)
-    response.headers["Cache-Control"] = "public, max-age=10, s-maxage=10"
-    return svc(request).provider_status()
+    out = svc(request).provider_status()
+    # A placeholder ("connecting" / "synchronising") must not be frozen at the edge; only settled states are cacheable.
+    settled = out["overall"]["state"] not in ("connecting", "synchronising")
+    response.headers["Cache-Control"] = "public, max-age=10, s-maxage=10" if settled else "no-store"
+    return out
 
 
 @router.get("/analytics/youtube/live", tags=["analytics"], summary="Concurrent livestream viewers on official UK news channels (YouTube)")
