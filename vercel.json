@@ -2,5 +2,9 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "crons": [
     { "path": "/api/v1/ingestion/cron", "schedule": "0 5 * * *" }
+  ],
+  "rewrites": [
+    { "source": "/api/v1/ofcom/:path*", "destination": "https://7kxzctangmlkq6pazegofuonoy0vqiha.lambda-url.eu-west-2.on.aws/api/v1/ofcom/:path*" },
+    { "source": "/api/v1/ingestion/s3/:path*", "destination": "https://7kxzctangmlkq6pazegofuonoy0vqiha.lambda-url.eu-west-2.on.aws/api/v1/ingestion/s3/:path*" }
   ]
 }

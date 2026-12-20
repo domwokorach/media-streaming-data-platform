@@ -38,6 +38,7 @@ A cloud-native, event-driven, containerised data platform for synthetic media st
 - [Repository structure](#repository-structure)
 - [Getting started](#getting-started)
 - [UK TV and streaming data (TVmaze)](#uk-tv-and-streaming-data-tvmaze)
+- [Ofcom datasets (Amazon S3)](#ofcom-datasets-amazon-s3)
 - [Application endpoints](#application-endpoints)
 - [Reported UK Viewing (Barb / Ofcom)](docs/REPORTED_UK_VIEWING.md)
 - [Docker containerisation](#docker-containerisation)
@@ -562,6 +563,139 @@ durable backend (ECS with a volume, or local) for a persistent deployment.
 `stale`, `api_key_missing`, `quota_exceeded`, `api_error`, `connection_error`, `unverified`, `disabled`. `not_live` is returned only when the
 latest poll succeeded and is recent; a failed or old poll can never produce it. Channel IDs are resolved by handle and verified (country `GB`)
 before use. Discovery uses a cheap uploads-playlist check plus a cached `search.list`; viewer counts are refreshed in 50-ID batches.
+
+## Ofcom datasets (Amazon S3)
+
+Five Ofcom industry datasets live at the root of the S3 bucket `media-streaming-ofcom-data` (region `eu-west-2`). The platform reads them with
+Boto3, validates each schema, aggregates them once and serves cached analytics. **These are industry statistics (revenue, spend, output hours,
+telecoms), not audience viewing figures**: they are never mixed with Barb or YouTube metrics, and every response says so
+(`is_audience_measurement: false`).
+
+| Dataset id | File | Format | Rows | Reporting period |
+| --- | --- | --- | --- | --- |
+| `tv-industry` | `tv-industry-revenue-output-spend.csv` | CSV | 728 | 2013–2025 |
+| `commercial-radio` | `commercial-radio-revenue-spend-stats-calendar.csv` | CSV | 73 (incl. footnotes) | 2012–2025 |
+| `psb-hours-spend` | `psb-hours-spend-for-website.csv` (73 MB) | CSV | 308,412 | 2008–2025 |
+| `psb-spend-by-source` | `psb-spend-by-source.xlsx` | Excel | 89 | 2010–2024 |
+| `telecoms` | `telecoms-data.xlsx` | Excel (wide) | 129 | 2007–2025 |
+
+Row counts and periods were measured against the real bucket on 20 December 2026.
+
+### Credentials (never in the repository)
+
+**Identities** ([infrastructure/aws/identities.yml](infrastructure/aws/identities.yml), stack `media-platform-identities`): nobody uses the AWS root user or an access key.
+People sign in with IAM Identity Center (`aws sso login --sso-session portfolio`) and receive temporary credentials from one of two permission sets:
+
+| Profile | Permission set | Can |
+| --- | --- | --- |
+| `media-platform` (local development) | `MediaPlatformS3ReadOnly`, 8 h | read objects in the bucket; nothing else |
+| `media-platform-deploy` | `MediaPlatformDeployer`, 4 h | manage only the `media-platform-lambda` stack, its ECR repository, function, log group and execution role, in `eu-west-2` |
+
+The deployer cannot escalate: roles may only be created with the permissions boundary `media-platform-lambda-boundary` (S3 on this bucket and the function's own log
+group), only `AWSLambdaBasicExecutionRole` can be attached, `PassRole` is limited to Lambda, and removing the boundary is denied. The Lambda execution role is created by
+the stack with CloudWatch logging and the S3 access described below.
+
+
+- **Production (AWS Lambda):** the function's IAM role (`infrastructure/aws/lambda-api.yml`) grants `s3:GetObject` on the bucket's objects and
+  `s3:ListBucket` on the bucket, nothing else. There is no access key in the template, image or environment.
+- **Local development:** a named AWS CLI profile. `aws login` profiles need the CRT extension, which is a project dependency
+  (`botocore[crt]`).
+
+```bash
+aws sso login --sso-session portfolio        # browser sign-in; temporary credentials, no key
+aws sts get-caller-identity --profile media-platform
+cp .env.example .env                        # OFCOM_AWS_PROFILE=media-platform, OFCOM_S3_BUCKET, OFCOM_AWS_REGION
+pip install -e '.[dev]'
+python -m services.ofcom validate           # stats and schema-checks all five files, prints one line per dataset
+python -m services.ofcom ingest --force     # re-ingest everything; without --force only changed files are read
+make run                                    # then open http://127.0.0.1:8000/#/ofcom
+```
+
+### Schema validation
+
+Every file is checked on ingestion: required columns (error, no analytics are published), unexpected columns, declared versus observed column
+types, plausible row counts, duplicate keys, non-numeric values and per-column null/distinct/range profile. Findings are exposed at
+`GET /api/v1/ofcom/datasets/{id}` and in the dashboard's "Datasets and schema" tab. Notable things found in the real files and how they are handled:
+
+- Radio CSV ends with blank rows and a footnote: kept as a dataset note, not loaded as data.
+- Telecoms workbook is wide, has a repeated `Landline` header (suffixed `(2)`) and uses `-` for "not published": treated as **missing, never zero**.
+- TV values are CPI-adjusted at **2025 prices for revenue and 2024 prices for spend** (read from each row's own source note); `Nominal value` is kept separately.
+- PSB CSV states no spend unit and its `Source` column contains the unresolved text `Nominal-CPI text`. Spend is read as £ thousand (inferred from magnitude:
+  2023 total ≈ 2,985,464) and is flagged `unit_basis: inferred` / `price_basis: unspecified` everywhere it is shown. The by-channel and by-genre views are
+  the same totals sliced two ways and are reconciled on every ingestion (192 groups, 0 mismatches on the current file).
+
+### Processing and caching
+
+- CSV files are **streamed** (1 MiB buffer, one row at a time) and aggregated while reading. Measured on the real bucket: all five files ingest in ≈ 6.5 s with
+  a peak of ≈ 100 MB resident for the whole Python process; the 73 MB file is never held in memory or written to disk.
+- Excel workbooks are small and read in openpyxl read-only mode (25 MB hard limit).
+- Processed analytics are cached: memory → local disk (`OFCOM_CACHE_DIR`) → optional shared copy in the bucket (`OFCOM_PROCESSED_PREFIX`).
+  A cached record is valid while the S3 object's ETag and size are unchanged, checked with **one HEAD request at most every `OFCOM_CHECK_INTERVAL` seconds**
+  (default 1 h). The large CSV is downloaded again only when it changes. Cold first request ≈ 7 s; cached requests ≈ 0.15 s.
+- If S3 is unreachable the last good data is served and flagged `stale` with the reason; with nothing cached the API returns `503` with a `Retry-After`.
+
+### API (`/api/v1/ofcom/*`, public read-only, same access rules as the other read routes)
+
+| Path | Purpose |
+| --- | --- |
+| `GET /status` | Pipeline state and per-dataset freshness (no bucket name, profile or credentials are returned) |
+| `GET /datasets`, `/datasets/{id}`, `/datasets/{id}/schema` | Catalogue, schema report, validation issues, row sample |
+| `GET /analytics/overview` | Headline figures; each is one published row with its year, unit and change |
+| `GET /analytics/tv?chart=&metric=&year_from=&year_to=` | TV revenue, spend, output hours |
+| `GET /analytics/radio?segment=&year_from=&year_to=` | Commercial radio revenue by segment |
+| `GET /analytics/psb?scope=&time_of_day=&genre=&year_from=&year_to=` | PSB hours and spend by channel/genre, first-run spend by source |
+| `GET /analytics/telecoms?sector=&title=&year_from=&year_to=` | Telecoms series |
+| `POST /refresh?dataset_id=&force=` | Operator key: check S3 and re-ingest what changed. `GET /api/v1/ingestion/cron` also does this |
+
+Every analytics response carries `datasets[]` with `attribution`, `reporting_period`, `freshness` (`current` / `stale`, ingested, last checked, file last modified,
+latest year) and validation counts. Unknown filter values return `422` listing the valid ones; nothing is silently empty.
+
+### Barb weekly viewing summary from S3
+
+The Barb export `barb/raw/Weekly-Viewing-Summary-Report.csv` is imported with the **existing importer** (`services/tv/barb_weekly.py`); `services/ofcom/barb_s3.py`
+adds verification, duplicate prevention and durable storage around it. Barb has no public API and its site is never scraped.
+
+**What the file defines (verified, not assumed).** Read from the file and cross-checked against its own numbers on import:
+
+| Item | Value in the file | How it is verified |
+| --- | --- | --- |
+| Measurement | Total Four Screen Viewing (As Viewed) | read from the title row |
+| Period type | Four-week (28 days, Monday start) | column headings |
+| Reach | thousands (000s) and % | units row; reach % = reach / universe on all 304 rows (largest difference 0.006 points) |
+| Universe | 63,231,000 ("UK TV & Broadband Households") | `Reporting Universe` row |
+| Share | % of total TV viewing time | channel minutes / `Total TV` minutes on 300 rows (largest difference 0.009 points) |
+| Minutes | average daily minutes **per person**, MM:SS | follows from the share check (per-viewer minutes would not reproduce the shares) |
+
+The file states **no reporting dates**, and the S3 upload time is not a reporting period, so the period start (a Monday) must be supplied; nothing is imported
+without it. The universe is labelled "Households" but its size is a count of individuals, not households (UK households are roughly 28 million); it is recorded as
+published and flagged in the inspection output.
+
+```bash
+python -m services.ofcom barb-inspect                              # verify units / universe / definitions, no import
+python -m services.ofcom barb-import --period-start 2026-MM-DD     # import (a Monday). Refuses without dates
+python -m services.ofcom barb-status                               # ledger and S3 object state
+# or upload barb/raw/Weekly-Viewing-Summary-Report.period.json  ->  {"period_start": "YYYY-MM-DD"}  (written by a person)
+```
+
+- **No duplicates.** A ledger keyed by the file's SHA-256 (and the S3 ETag, so an unchanged object is not even downloaded) refuses a second import. A *different*
+  file for an already-imported period is a `409 conflict` until `replace` is given, and the revision is recorded.
+- **Comparable periods only.** Change is computed against the immediately preceding period of the same type, length, measurement basis and universe
+  (`services/tv/change.py`). If that period was not imported, change is "unavailable", never zero and never taken from a different period.
+- **Durable.** Each imported period is also written to `barb/processed/` in S3 and restored into SQLite on a cold start (Lambda's disk is ephemeral).
+- **Never real-time.** Barb data is an imported historical reporting period; the API (`update_method: authorised_import`) and the dashboard say so.
+- `/api/audience`, `/history`, `/viewing-hours` now default to the most recent imported period type (weekly or four-week) instead of always weekly.
+
+`GET /api/v1/ingestion/s3/status` reports Barb and the five Ofcom datasets (state, S3 object time, imports, freshness; never the bucket name or credentials);
+`POST /api/v1/ingestion/s3/barb/import?period_start=&replace=` and `GET /api/v1/ingestion/s3/barb/inspect` are operator-only. The dashboard shows this under
+**Ofcom Analytics → S3 ingestion**.
+
+**Bucket privacy** (checked 20 December 2026): all four S3 Block Public Access settings on, no bucket policy, ACL owner only, default encryption AES-256.
+The Lambda role can read the whole bucket but write only `processed/ofcom/` and `barb/processed/`; the raw files cannot be overwritten by the function.
+
+### Dashboard
+
+**Ofcom Analytics** (`#/ofcom`, under Analytics) is a responsive React page built with Shadcn UI, Tailwind CSS and ReUI components: Overview, TV, Radio,
+Public service broadcasters, Telecoms and Datasets and schema. Each tab shows the source attribution, reporting period and freshness above its charts.
 
 ## Application endpoints
 

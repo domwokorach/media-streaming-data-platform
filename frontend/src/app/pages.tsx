@@ -19,6 +19,7 @@ export const PAGE_LOADERS: Record<string, Loader> = {
   youtube: () => import("../pages/youtube"),
   netflix: () => import("../pages/netflix"),
   "reported-audience": () => import("../pages/reported"),
+  ofcom: () => import("../pages/ofcom"),
   catalogue: () => import("../pages/catalogue"),
   schedule: () => import("../pages/schedule"),
   news: () => import("../pages/news"),

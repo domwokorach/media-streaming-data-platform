@@ -8,8 +8,11 @@ version = "0.3.0"
 description = "Self-service data product platform for synthetic streaming audience events"
 requires-python = ">=3.11,<3.14"
 # google-cloud-bigquery is a core dependency because Vercel installs only these: serverless instances share data through BigQuery.
+# boto3 reads the Ofcom datasets from S3. botocore[crt] is required for `aws login` (login_session) profiles used in local development;
+# openpyxl reads the two Excel datasets.
 dependencies = [
     "fastapi>=0.115,<1", "uvicorn>=0.30,<1", "pydantic>=2.8,<3", "pyyaml>=6,<7", "google-cloud-bigquery>=3.25,<4",
+    "boto3>=1.40,<2", "botocore[crt]>=1.40,<2", "openpyxl>=3.1,<4",
 ]
 
 [project.optional-dependencies]

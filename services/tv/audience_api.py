@@ -26,28 +26,34 @@ def _svc(request: Request):
 
 def _read(request: Request) -> None:
     require(request, _svc(request).settings, "public")
+    barb = getattr(request.app.state, "barb_s3", None)
+    if barb is not None:
+        barb.ensure_hydrated()      # a cold instance restores previously imported Barb periods from S3 (no-op once done / when not configured)
 
 
 router_dep = [Depends(_read)]
 
 
 @router.get("/audience", dependencies=router_dep, summary="Barb weekly viewing summary with change versus the previous period")
-def audience(request: Request, response: Response, period_type: PERIOD = "week",
+def audience(request: Request, response: Response, period_type: PERIOD | None = None,
              start: date | None = Query(None, description="Period start (Monday); default latest")) -> dict:
     response.headers["Cache-Control"] = CACHE
-    return barb_weekly.audience(_svc(request).ext, period_type, start.isoformat() if start else None)
+    ext = _svc(request).ext
+    return barb_weekly.audience(ext, barb_weekly.resolve_type(ext, period_type), start.isoformat() if start else None)
 
 
 @router.get("/audience/history", dependencies=router_dep, summary="Historical Barb share and reach per broadcaster")
-def audience_history(request: Request, response: Response, period_type: PERIOD = "week", limit: int = Query(52, ge=2, le=260)) -> dict:
+def audience_history(request: Request, response: Response, period_type: PERIOD | None = None, limit: int = Query(52, ge=2, le=260)) -> dict:
     response.headers["Cache-Control"] = CACHE
-    return barb_weekly.history(_svc(request).ext, period_type, limit)
+    ext = _svc(request).ext
+    return barb_weekly.history(ext, barb_weekly.resolve_type(ext, period_type), limit)
 
 
 @router.get("/viewing-hours", dependencies=router_dep, summary="Barb viewing time in hours (daily, weekly, by broadcaster)")
-def viewing_hours(request: Request, response: Response, period_type: PERIOD = "week") -> dict:
+def viewing_hours(request: Request, response: Response, period_type: PERIOD | None = None) -> dict:
     response.headers["Cache-Control"] = CACHE
-    return barb_weekly.viewing_hours(_svc(request).ext, period_type)
+    ext = _svc(request).ext
+    return barb_weekly.viewing_hours(ext, barb_weekly.resolve_type(ext, period_type))
 
 
 @router.get("/population", dependencies=router_dep, summary="ONS population and the Barb measured audience, kept separate")
@@ -59,7 +65,7 @@ def population(request: Request, response: Response) -> dict:
     svc.ensure_population()
     rows = svc.ext.population("K02000001")
     total = next((r for r in rows if r["age_group"] == "all"), None)
-    aud = barb_weekly.audience(svc.ext, "week")
+    aud = barb_weekly.audience(svc.ext, barb_weekly.resolve_type(svc.ext))
     pop = ({"available": True, "name": "United Kingdom", "total": total["value"], "year": total["year"],
             "reference_date": f"{total['year']}-06-30", "source": total["source"], "dataset": total["dataset"], "edition": total["edition"],
             "fetched_at": total["fetched_at"], "licence": "Open Government Licence v3.0",
@@ -100,7 +106,7 @@ def sources_status(request: Request, response: Response) -> dict:
     svc = _svc(request)
     now = utcnow()
     providers = svc.provider_status()["providers"]
-    barb = barb_weekly.audience(svc.ext, "week")
+    barb = barb_weekly.audience(svc.ext, barb_weekly.resolve_type(svc.ext))
     sources = []
     for p in providers:
         if p["id"] == "barb":

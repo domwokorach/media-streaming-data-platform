@@ -17,6 +17,7 @@ export const NAV: NavGroup[] = [
     { id: "youtube", label: "YouTube Live", icon: "smart_display" },
     { id: "netflix", label: "Netflix Top 10", icon: "leaderboard" },
     { id: "reported-audience", label: "Reported UK Viewing", icon: "assessment" },
+    { id: "ofcom", label: "Ofcom Analytics", icon: "bar_chart" },
     { id: "catalogue", label: "Programme Catalogue", icon: "video_library" },
     { id: "schedule", label: "TV Schedule", icon: "calendar_month", bottom: true },
     { id: "news", label: "News", icon: "newspaper", bottom: true },

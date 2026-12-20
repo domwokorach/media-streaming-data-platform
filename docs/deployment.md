@@ -39,6 +39,8 @@ The FastAPI backend also runs on AWS Lambda as a container image (`Dockerfile.la
 
 **Cost (approximate; confirm in your account):** Lambda's always-free tier covers 1M requests and 400,000 GB-seconds per month; the Function URL is free; CloudWatch Logs stay inside the 5 GB free tier at demo traffic (14-day retention). ECR private storage is free for 500 MB for the first 12 months, then about $0.10/GB-month (the 215 MB image is roughly $0.02/month). Expected demo cost: about $0.
 
+**Identities first.** Deploy `infrastructure/aws/identities.yml` once from an administrator session (see the template header). Then use `aws sso login --sso-session portfolio` and the `media-platform-deploy` profile for everything below; pass `PermissionsBoundaryArn=<LambdaBoundaryArn output>` to the application stack. Update an existing stack with `UsePreviousValue` for `OperatorApiKey`, `AdminApiKey` and `CronSecret` so the secrets are never re-typed.
+
 **Runbook** (replace region and account):
 
 1. `aws sts get-caller-identity` must succeed. Stop otherwise.
@@ -49,6 +51,8 @@ The FastAPI backend also runs on AWS Lambda as a container image (`Dockerfile.la
 6. Preview: point `buildCommand` at `node scripts/vercel-build.mjs` locally, `vercel deploy --build-env API_ORIGIN=$ApiOrigin`, then test `/`, `/healthz`, `/api/v1/status` through the preview URL.
 7. Promote: set `API_ORIGIN` (Production), merge the `vercel.json` change, and check production. Roll back with `vercel rollback`.
 8. Tear down any time with `aws cloudformation delete-stack --stack-name media-platform-lambda` (the ECR repository is emptied on delete).
+
+**Vercel routing (current production).** Production Vercel runs the FastAPI backend itself (BigQuery, YouTube, Brandfetch, ONS settings), so it is **not** fully proxied to Lambda. `vercel.json` rewrites only `/api/v1/ofcom/*` and `/api/v1/ingestion/s3/*` to the Lambda Function URL, because those routes need the IAM role that reads S3; a test pins the rewrite list. Set `OFCOM_ENABLED=false` on Vercel so its own daily cron does not try to reach S3 without credentials. If the Lambda stack is recreated the Function URL changes: update `vercel.json`. Barb audience routes (`/api/audience*`) read the importing instance's store, so once Barb is imported add them to the rewrites or import on the instance that serves them.
 
 Limits: Lambda's filesystem is read-only except `/tmp`, so SQLite is a per-instance cache (`TV_LAZY_REFRESH=true`); cold starts add about 1 to 3 seconds. Secrets are stack parameters stored as Lambda environment variables (encrypted at rest, hidden by `NoEcho`); move them to SSM or Secrets Manager before treating this as production.
 

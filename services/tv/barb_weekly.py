@@ -166,6 +166,16 @@ def import_summary(ext: Ext, text: str, *, period_type: str, period_start: date,
             "period_end": end.isoformat()}
 
 
+def resolve_type(ext: Ext, requested: str | None = None) -> str:
+    """The period type to show: the one asked for, else whichever type holds the most recent imported period (week on a tie)."""
+    if requested:
+        return requested
+    ext._ensure_barb()
+    rows = ext._run("SELECT period_type, MAX(period_start) AS latest FROM barb_weekly GROUP BY period_type")
+    best = sorted(rows, key=lambda r: (r["latest"], r["period_type"] == "week"), reverse=True)
+    return best[0]["period_type"] if best else "week"
+
+
 # -- reads ------------------------------------------------------------------------------------------------------------------
 def periods(ext: Ext, period_type: str | None = None) -> list[dict]:
     ext._ensure_barb()

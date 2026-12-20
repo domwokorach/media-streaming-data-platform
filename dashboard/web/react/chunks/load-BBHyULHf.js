@@ -1,0 +1,1 @@
+import{Gt as e,i as t,r as n}from"./preload-helper-D5rabPNO.js";var r=e();function i({state:e,children:i,rows:a=2,height:o=96}){return e.error&&!e.data?r.jsx(n,{error:e.error,retry:e.reload}):e.data?r.jsx(r.Fragment,{children:i(e.data)}):r.jsx(t,{rows:a,height:o})}export{i as t};

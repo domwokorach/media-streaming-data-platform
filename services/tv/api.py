@@ -10,6 +10,10 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from services.ofcom import api as ofcom_api
+from services.ofcom import barb_api
+from services.ofcom.barb_s3 import BarbS3
+
 from . import audience, audience_api, platform, public_audience, tvmaze_api
 from . import brands as brand_registry
 from . import service as service_mod
@@ -50,6 +54,8 @@ def _read(request: Request) -> None:
 
 router.include_router(public_audience.router, dependencies=[Depends(_read)])
 router.include_router(tvmaze_api.router, dependencies=[Depends(_read)])
+router.include_router(ofcom_api.router, dependencies=[Depends(_read)])
+router.include_router(barb_api.router, dependencies=[Depends(_read)])
 
 
 # -- health ---------------------------------------------------------------------------------
@@ -448,7 +454,18 @@ async def import_audience(request: Request, source: str = Query(..., min_length=
 def ingestion_cron(request: Request) -> dict:
     """GET variant for Vercel Cron, which sends `Authorization: Bearer $CRON_SECRET`."""
     require(request, cfg(request), "operator")
-    return svc(request).refresh("cron", "incremental")
+    result = svc(request).refresh("cron", "incremental")
+    try:                      # Ofcom: one S3 HEAD per dataset; a file is re-read only if it changed. Never fails the TV refresh.
+        result["ofcom"] = request.app.state.ofcom.refresh() if request.app.state.ofcom.settings.enabled else "disabled"
+    except Exception as exc:
+        result["ofcom"] = f"error: {type(exc).__name__}"
+    try:                      # Barb: only imports when a sidecar supplies the reporting dates; otherwise reports needs_period
+        barb = request.app.state.barb_s3
+        barb.ensure_hydrated()
+        result["barb"] = barb.import_now()["status"] if request.app.state.ofcom.settings.enabled else "disabled"
+    except Exception as exc:
+        result["barb"] = f"error: {type(exc).__name__}"
+    return result
 
 
 @router.get("/admin/logs", tags=["admin"], summary="Recent structured logs (admin only)")
@@ -527,6 +544,11 @@ def install(app: FastAPI, service: TVService | None = None) -> None:
     """Attach the TV API, security middleware and CORS to an existing FastAPI app."""
     configure()
     app.state.tv = service or get_service()
+    if getattr(app.state, "ofcom", None) is None:      # no network or credentials are touched until the first Ofcom request
+        app.state.ofcom = ofcom_api.build_service()
+    if getattr(app.state, "barb_s3", None) is None:
+        o = app.state.ofcom
+        app.state.barb_s3 = BarbS3(o.settings, o.source, lambda: app.state.tv.ext)
     s = app.state.tv.settings
     limiter = SlidingWindowLimiter(s.rate_limit_per_minute)
     write_limiter = SlidingWindowLimiter(10)

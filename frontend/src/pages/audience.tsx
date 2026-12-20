@@ -40,6 +40,7 @@ export default function Audience() {
               <MetricTile icon={TvIcon} label="Reporting period" value={`${p.start} to ${p.end}`} tone="info" sub={`${fourWeek ? "Four-week" : "Weekly"} · ${p.basis}`} />
               <MetricTile icon={ClockIcon} label="Last import" value={a.last_updated ? new Date(a.last_updated).toLocaleDateString("en-GB") : "N/A"} unavailable={!a.last_updated} tone="neutral" sub={<Freshness at={a.last_updated} />} />
             </section>
+            <Note>Historical reporting period {p.start} to {p.end}, imported {a.last_updated ? new Date(a.last_updated).toLocaleDateString("en-GB") : "on an unknown date"}. This is a published {fourWeek ? "four-week" : "weekly"} report, not real-time viewing.</Note>
             {a.missing_previous && <Note tone="warn">{a.missing_previous} Change is shown as unavailable rather than zero.</Note>}
             {a.comparison_note && <Note tone="warn">{a.comparison_note}</Note>}
             <section aria-label="Broadcaster audience share" className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,230px),1fr))] gap-3">
