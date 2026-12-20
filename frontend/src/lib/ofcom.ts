@@ -90,7 +90,7 @@ export function freshnessLabel(f: OfcomFreshness): { text: string; tone: "succes
 export interface S3Import { period_type: string; period_start: string; period_end: string; channels: number; imported_at: string; sha256: string; revision: boolean }
 export interface S3BarbStatus {
   id: "barb"; title: string; key: string; kind: "audience"; attribution: string; classification: string; persistence: "s3" | "local-disk-only"
-  state: string; imports: S3Import[]; error: string | null
+  state: string; imports: S3Import[]; error: string | null; awaiting?: string
   object: { size_bytes: number; last_modified: string | null; imported: boolean } | null
   last_run: { status: string; message?: string; at: string } | null
   definitions?: { measurement: string; universe: string; universe_size: number | null; period_type: string; reach: string; share: string; minutes: string; latest_period: { start: string; end: string }; historical: string }

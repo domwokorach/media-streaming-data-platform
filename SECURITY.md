@@ -78,7 +78,7 @@ This is a personal project with no service-level commitment. The maintainer will
 | Logging | Structured JSON with secret-looking values redacted; logs readable only by an admin |
 | Upstream calls | HTTPS only, size-capped bodies, timeouts, bounded retries; TVmaze access is an allow-listed adapter, not a proxy; RSS feeds are parsed with DTD and entity rejection |
 | Exports | CSV cells starting with `=`, `+`, `-` or `@` are neutralised against spreadsheet formula injection |
-| Barb and Ofcom files | Dataset ids never build file paths or S3 keys; workbooks limited to 25 MB and CSV imports to 2 MB; Barb import is idempotent (content hash and ETag); reporting dates are never inferred |
+| Barb and Ofcom files | Dataset ids never build file paths or S3 keys; workbooks limited to 25 MB and CSV imports to 2 MB; Barb import is idempotent (content hash and ETag); reporting dates are never inferred; the Barb audience read routes are proxied to the Lambda backend so Vercel never needs AWS credentials; the sidecar period file is written only by a person (the function cannot write under `barb/raw/`) |
 
 ## AWS IAM and network security
 

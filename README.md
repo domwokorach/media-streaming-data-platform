@@ -179,6 +179,14 @@ Details for the Barb import rules, YouTube states and Ofcom schemas are in [docs
 
 **Barb import.** The importer verifies units, universe and share definitions against the file's own numbers. The CSV states no reporting dates, so the period start (a Monday) must be supplied; dates are never inferred. A ledger keyed by SHA-256 and S3 ETag prevents duplicate imports, a different file for an already-imported period needs an explicit `replace`, and each period is stored durably so a Lambda cold start can restore it.
 
+**Refreshing Barb data from S3 (operator procedure).** Authentication is the Lambda execution role in production and a read-only AWS SSO profile locally; the bucket stays private and no key is stored or sent to the browser.
+
+1. Upload the Barb export to `barb/raw/Weekly-Viewing-Summary-Report.csv` (`OFCOM_BARB_KEY`).
+2. Tell the platform which period it covers. The export states **no dates** and they are never inferred, so supply the Monday the period starts either as a sidecar object `barb/raw/Weekly-Viewing-Summary-Report.period.json` containing `{"period_start": "YYYY-MM-DD"}`, or per call: `python -m services.ofcom barb-import --period-start YYYY-MM-DD`, or `POST /api/v1/ingestion/s3/barb/import?period_start=YYYY-MM-DD` with an operator key.
+3. Check `GET /api/v1/ingestion/s3/status`: `state` is `imported` once records are stored; `needs_period` means step 2 is outstanding (the dashboard shows the same reason). Scheduled runs (`/api/v1/ingestion/cron`, hourly workflow) pick up a new file once its sidecar exists; an unchanged object (same ETag or content hash) is never imported twice.
+
+Troubleshooting: `needs_period` (supply the date), `rejected` (units or definitions failed verification: see the message; nothing is stored), `conflict` (a different file already exists for that period: re-run with `replace=true` to record a revision), `source_unavailable` (S3 not readable: check the role, region and key). On Vercel the audience routes (`/api/audience`, `/api/audience/history`, `/api/viewing-hours`) are proxied to the Lambda backend, which restores imported periods from `barb/processed/`; Vercel's own disk is never used for Barb data.
+
 **Event pipeline.** `POST /v1/events` validates the `ViewingEvent` contract (unknown fields rejected, timezone-aware UTC timestamps) and returns `202` only after the event is durably stored or published. The local worker drains the SQLite inbox atomically; primary keys make replays harmless, and invalid payloads go to `rejected_events` without the payload being logged. The cloud path (Pub/Sub, Beam on Dataflow, BigQuery, dbt) is configured in Terraform but has not been deployed.
 
 ## Platform engineering capabilities

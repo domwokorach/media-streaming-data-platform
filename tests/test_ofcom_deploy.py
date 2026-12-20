@@ -94,13 +94,15 @@ def test_boundary_caps_the_lambda_role_to_the_bucket_and_its_log_group_and_the_t
 
 
 def test_vercel_proxies_only_the_s3_backed_routes_to_the_lambda_backend():
-    """Production Vercel keeps serving TVmaze, YouTube, ONS and Barb itself; only the two S3 route families go to Lambda (which has no BigQuery/YouTube settings)."""
+    """Production Vercel keeps serving TVmaze, YouTube and ONS itself. The S3 route families go to Lambda, and so do the read-only Barb audience
+    routes: Vercel's disk is ephemeral and holds no AWS credentials, so the durable, S3-hydrated Barb store lives behind Lambda only."""
     import json
     from urllib.parse import urlparse
 
     cfg = json.loads((ROOT / "vercel.json").read_text())
     sources = sorted(r["source"] for r in cfg["rewrites"])
-    assert sources == ["/api/v1/ingestion/s3/:path*", "/api/v1/ofcom/:path*"]
+    assert sources == ["/api/audience", "/api/audience/history", "/api/v1/ingestion/s3/:path*", "/api/v1/ofcom/:path*", "/api/viewing-hours"]
+    assert "/api/audience/import" not in sources          # the admin CSV upload is never proxied by a path rule
     for r in cfg["rewrites"]:
         u = urlparse(r["destination"])
         assert u.scheme == "https" and u.hostname.endswith(".lambda-url.eu-west-2.on.aws") and u.path.startswith(r["source"].split(":path")[0])

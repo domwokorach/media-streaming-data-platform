@@ -152,9 +152,13 @@ class BarbS3:
     def _stamp(self) -> str:
         return time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(self.clock()))
 
+    @staticmethod
+    def sidecar_key(key: str) -> str:
+        return re.sub(r"\.csv$", "", key, flags=re.I) + ".period.json"
+
     def sidecar_period(self, key: str) -> date | None:
         """Optional `<file>.period.json` next to the CSV: {"period_start": "YYYY-MM-DD"}. Written by a person, never by this code."""
-        raw = self.source.get_json_bytes(re.sub(r"\.csv$", "", key, flags=re.I) + ".period.json")
+        raw = self.source.get_json_bytes(self.sidecar_key(key))
         if not raw:
             return None
         try:
@@ -298,4 +302,14 @@ class BarbS3:
             out["state"] = run["status"]
         else:
             out["state"] = "changed_since_import" if ledger else "not_imported"
+            # The file is in S3 but nothing has been imported from it. Say why, without relying on an in-memory last_run (a fresh
+            # Lambda instance has none): with no reporting-date sidecar the import cannot proceed, and that is the operator's to supply.
+            try:
+                if self.source.get_json_bytes(self.sidecar_key(key)) is None:
+                    out["state"] = "needs_period"
+                    out["awaiting"] = ("The file is present and is imported only once its reporting period is supplied: it states no dates and "
+                                       f"they are never inferred. Upload {self.sidecar_key(key)} containing {{\"period_start\": \"YYYY-MM-DD\"}} "
+                                       "(the Monday the period starts) or run the operator import with period_start.")
+            except OfcomSourceError:
+                pass
         return out

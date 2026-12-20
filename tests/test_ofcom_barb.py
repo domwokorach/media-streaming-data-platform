@@ -75,6 +75,22 @@ def test_without_reporting_dates_nothing_is_imported(tmp_path):
     assert fake.count("put") == 0
 
 
+def test_a_fresh_instance_reports_needs_period_before_any_import_was_attempted(tmp_path):
+    """A new Lambda instance has no in-memory last_run; the status must still say why nothing is imported, from the bucket alone."""
+    b, fake, tv = make_barb(tmp_path)
+    assert b.last_run is None
+    st = b.status()
+    assert st["state"] == "needs_period" and st["imports"] == [] and "Weekly-Viewing-Summary-Report.period.json" in st["awaiting"]
+    assert "never inferred" in st["awaiting"] and fake.count("put") == 0
+
+
+def test_status_is_not_awaiting_dates_once_a_sidecar_exists_or_the_file_is_imported(tmp_path):
+    sidecar = {"barb/raw/Weekly-Viewing-Summary-Report.period.json": json.dumps({"period_start": "2026-11-02"}).encode()}
+    b, *_ = make_barb(tmp_path, sidecar)
+    assert b.status()["state"] == "not_imported" and "awaiting" not in b.status()
+    assert b.import_now()["status"] == "imported" and b.status()["state"] == "imported"
+
+
 def test_period_start_must_be_a_monday_and_the_upload_time_is_not_a_period(tmp_path):
     b, *_ = make_barb(tmp_path)
     r = b.import_now(date(2026, 11, 3))
@@ -242,7 +258,7 @@ def test_status_lists_barb_and_the_five_ofcom_datasets_without_secrets(client):
     c, *_ = client
     body = c.get("/api/v1/ingestion/s3/status").json()
     assert [s["id"] for s in body["sources"]] == ["barb", "tv-industry", "commercial-radio", "psb-hours-spend", "psb-spend-by-source", "telecoms"]
-    assert body["sources"][0]["state"] == "not_imported" and body["private_bucket"] is True and "never real-time" in body["notice"]
+    assert body["sources"][0]["state"] == "needs_period" and body["private_bucket"] is True and "never real-time" in body["notice"]
     text_ = json.dumps(body)
     for secret in (BUCKET, "media-platform", "AKIA", "secret_access"):
         assert secret not in text_

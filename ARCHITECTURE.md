@@ -541,6 +541,11 @@ flowchart LR
 operator or sidecar (never inferred) → ledger check (SHA-256 + ETag) → `import_summary` into SQLite → durable copy in `barb/processed/periods/*.json`; a cold
 instance restores those files before serving audience reads. Changes use `change.comparability` (same type, length, basis, universe).
 
+*Serving path on Vercel.* `vercel.json` rewrites `/api/audience`, `/api/audience/history` and `/api/viewing-hours` (plus the Ofcom and S3-status routes) to the Lambda
+Function URL. Only the Lambda holds an IAM role for the bucket and a durable store, so the Vercel function (ephemeral `/tmp`, no AWS credentials) must not
+answer Barb reads itself. `status()` reports `needs_period` straight from the bucket (file present, no sidecar, nothing imported), so a fresh instance
+explains the empty dashboard without relying on an in-memory last run. The admin CSV upload `POST /api/audience/import` is not proxied.
+
 **Decisions**
 
 | Decision | Reason |

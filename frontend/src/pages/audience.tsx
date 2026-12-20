@@ -9,9 +9,26 @@ import { Card } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useApi } from "@/lib/api"
 import { compact, fmt } from "@/lib/format"
+import { BARB_STATE, type S3BarbStatus, type S3Status } from "@/lib/ofcom"
 import type { BarbAudience, BarbHistory, ViewingHours } from "@/lib/types"
 
 const hrs = (h: number | null | undefined, d = 2) => (h == null ? "N/A" : `${fmt(h, d)} h`)
+
+/** Why nothing is shown yet, read from the private S3 source's own status. Never invents a figure or a date. */
+function ImportStatus() {
+  const res = useApi<S3Status>("/ingestion/s3/status")
+  const barb = res.data?.sources.find((x): x is S3BarbStatus => x.id === "barb")
+  if (!barb) return null
+  const st = BARB_STATE[barb.state] ?? { label: barb.state, tone: "outline" as const }
+  const awaiting = barb.awaiting
+  return (
+    <Note tone={barb.state === "needs_period" || barb.state === "rejected" ? "warn" : undefined}>
+      <strong>Barb file in S3: {st.label}.</strong>{" "}
+      {barb.object ? `A ${fmt(barb.object.size_bytes / 1024, 1)} KB export is present. ` : ""}
+      {awaiting ?? barb.last_run?.message ?? (barb.error ? `S3 could not be read (${barb.error}).` : "")}
+    </Note>
+  )
+}
 
 export default function Audience() {
   const aud = useApi<BarbAudience>("/api/audience")
@@ -25,6 +42,7 @@ export default function Audience() {
         if (!a.available || !a.period) return (
           <>
             <EmptyBlock title="No Barb audience data imported yet" hint={a.reason} icon={<TvIcon className="size-8 opacity-60" aria-hidden="true" />} />
+            <ImportStatus />
             <Note>Barb publishes the table at <a className="underline" href={a.source_url} target="_blank" rel="noreferrer noopener">its weekly viewing summary page</a>, which offers a CSV download but no public API. An administrator imports that CSV via <code>POST /api/audience/import</code>. No figures are estimated in the meantime.</Note>
           </>
         )

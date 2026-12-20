@@ -5,6 +5,9 @@
   ],
   "rewrites": [
     { "source": "/api/v1/ofcom/:path*", "destination": "https://7kxzctangmlkq6pazegofuonoy0vqiha.lambda-url.eu-west-2.on.aws/api/v1/ofcom/:path*" },
-    { "source": "/api/v1/ingestion/s3/:path*", "destination": "https://7kxzctangmlkq6pazegofuonoy0vqiha.lambda-url.eu-west-2.on.aws/api/v1/ingestion/s3/:path*" }
+    { "source": "/api/v1/ingestion/s3/:path*", "destination": "https://7kxzctangmlkq6pazegofuonoy0vqiha.lambda-url.eu-west-2.on.aws/api/v1/ingestion/s3/:path*" },
+    { "source": "/api/audience", "destination": "https://7kxzctangmlkq6pazegofuonoy0vqiha.lambda-url.eu-west-2.on.aws/api/audience" },
+    { "source": "/api/audience/history", "destination": "https://7kxzctangmlkq6pazegofuonoy0vqiha.lambda-url.eu-west-2.on.aws/api/audience/history" },
+    { "source": "/api/viewing-hours", "destination": "https://7kxzctangmlkq6pazegofuonoy0vqiha.lambda-url.eu-west-2.on.aws/api/viewing-hours" }
   ]
 }
