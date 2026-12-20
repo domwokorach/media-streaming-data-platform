@@ -198,6 +198,13 @@ class TVService:
     def provider_status(self) -> dict:
         self.ensure_population()
         self.ensure_rankings()
+        # Warm TVmaze and YouTube too (both are rate-limited read-through calls). Otherwise a cold serverless instance reports
+        # "connecting" until some data endpoint happens to be served by that same instance.
+        for warm in (self.ensure_fresh, self.youtube.ensure_polled):
+            try:
+                warm()
+            except Exception as exc:  # status must always render; each adapter records its own failure state
+                log(logger, logging.WARNING, "provider_warmup_failed", step=getattr(warm, "__name__", "?"), error=type(exc).__name__)
         providers = self.providers.build(self)
         return {"providers": providers, "overall": self.providers.overall(providers), "audience_reason": audience_reason(providers),
                 "generated_at": iso(utcnow()),

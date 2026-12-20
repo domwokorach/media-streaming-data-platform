@@ -34,10 +34,13 @@ class YouTube:
         self.calls.append((resource, q))
         fail = self.fail(resource) if callable(self.fail) else self.fail
         if fail:
-            status, reason, message = fail
+            status, reason, message, *extra = fail      # optional 4th item: Google's structured detail reason (ErrorInfo)
             if status is None:
                 raise OSError("down")
-            return status, {}, json.dumps({"error": {"code": status, "message": message, "errors": [{"reason": reason}]}}).encode()
+            err = {"code": status, "message": message, "errors": [{"reason": reason}]}
+            if extra:
+                err.update(status="PERMISSION_DENIED" if status == 403 else "INVALID_ARGUMENT", details=[{"@type": "ErrorInfo", "reason": extra[0]}])
+            return status, {}, json.dumps({"error": err}).encode()
         return 200, {}, json.dumps(getattr(self, resource)(q)).encode()
 
     def channels(self, q):
@@ -148,9 +151,14 @@ def test_api_key_required_and_disabled_make_no_requests(tmp_path):
 
 
 @pytest.mark.parametrize("fail,expected,fragment", [
-    ((400, "keyInvalid", "API key not valid. Please pass a valid API key."), "authentication_failed", "rejected"),
-    ((403, "accessNotConfigured", "YouTube Data API has not been used"), "authentication_failed", "not enabled"),
-    ((403, "ipRefererBlocked", "blocked"), "authentication_failed", "restrictions"),
+    ((400, "keyInvalid", "API key not valid. Please pass a valid API key."), "api_key_rejected", "rejected"),
+    ((400, "badRequest", "API key not valid. Please pass a valid API key.", "API_KEY_INVALID"), "api_key_rejected", "not valid"),
+    ((400, "badRequest", "API key expired.", "API_KEY_EXPIRED"), "api_key_rejected", "expired"),
+    ((403, "accessNotConfigured", "YouTube Data API has not been used"), "api_access_restricted", "not enabled"),
+    ((403, "ipRefererBlocked", "blocked"), "api_access_restricted", "IP address or referrer"),
+    # The real response seen for a key whose API restrictions exclude YouTube: a 403 is NOT an invalid key.
+    ((403, "forbidden", "Permission denied on the service.", "ACCESS_DENIED"), "api_access_restricted", "restrictions"),
+    ((403, "forbidden", "blocked", "API_KEY_SERVICE_BLOCKED"), "api_access_restricted", "API restrictions do not include"),
     ((403, "quotaExceeded", "quota"), "rate_limit_exceeded", "polling resumes"),
     ((429, None, "slow down"), "rate_limit_exceeded", "polling resumes"),
     ((503, None, "backend"), "connection_failed", "Showing the last data"),

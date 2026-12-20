@@ -87,7 +87,8 @@ def population(request: Request, response: Response) -> dict:
 def youtube_live(request: Request, response: Response) -> dict:
     svc = _svc(request)
     svc.youtube.ensure_polled()
-    response.headers["Cache-Control"] = "public, max-age=15, s-maxage=15"
+    # Only a settled, successful result may be cached; "checking" and failure states must never be frozen at the edge.
+    response.headers["Cache-Control"] = "public, max-age=15, s-maxage=15" if svc.youtube.is_settled() else "no-store"
     out = svc.youtube.live()
     out["provider"] = next(p for p in svc.provider_status()["providers"] if p["id"] == "youtube-live")
     return out

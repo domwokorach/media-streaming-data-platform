@@ -47,14 +47,15 @@ NOTE = ("Platform-reported concurrent viewers of individual YouTube livestreams.
 THUMB_HOSTS = ("i.ytimg.com", "i9.ytimg.com")
 OK_STATES = ("connected", "no_active_livestream")           # provider states that mean the last poll succeeded
 # Provider state after a failed poll -> the status shown on each channel card. A failed poll is never shown as "not_live".
-FAILURE_STATUS = {"rate_limit_exceeded": "quota_exceeded", "authentication_failed": "api_error", "connection_failed": "connection_error"}
+FAILURE_STATUS = {"rate_limit_exceeded": "quota_exceeded", "authentication_failed": "api_key_rejected", "api_key_rejected": "api_key_rejected",
+                  "api_access_restricted": "api_access_restricted", "connection_failed": "connection_error"}
 
 
 def _legacy_state(status: str) -> str:
     """Pre-existing `state` values, kept so older clients keep working. New clients should read `status`."""
     return {"live": "connected", "viewers_unavailable": "connected", "not_live": "no_active_livestream", "scheduled": "no_active_livestream",
             "api_key_missing": "api_key_required", "disabled": "provider_disabled", "quota_exceeded": "rate_limit_exceeded",
-            "api_error": "authentication_failed", "connection_error": "connection_failed", "stale": "connection_failed",
+            "api_key_rejected": "api_key_rejected", "api_access_restricted": "api_access_restricted", "connection_error": "connection_failed", "stale": "connection_failed",
             "unverified": "connection_failed", "pending": "connecting", "synchronising": "synchronising"}[status]
 
 
@@ -102,36 +103,56 @@ def channel_status(*, enabled: bool, has_key: bool, verified: bool, last_state: 
 
 
 class YouTubeError(Exception):
-    """kind: auth | rate | connection | notfound | bad. Messages never contain the URL or the API key."""
+    """kind: auth (key rejected) | restricted (key valid but blocked) | rate | connection | notfound | bad.
+    Messages never contain the URL or the API key."""
 
     def __init__(self, kind: str, message: str, status: int | None = None, reason: str | None = None):
         super().__init__(message)
         self.kind, self.status, self.reason = kind, status, reason
 
 
+KEY_REJECTED = {"keyInvalid", "keyExpired", "apiKeyNotValid", "API_KEY_INVALID", "API_KEY_EXPIRED"}
+RESTRICTED_WHY = {
+    "accessNotConfigured": "the YouTube Data API v3 is not enabled for this key's Google Cloud project",
+    "SERVICE_DISABLED": "the YouTube Data API v3 is not enabled for this key's Google Cloud project",
+    "API_KEY_SERVICE_BLOCKED": "the key's API restrictions do not include YouTube Data API v3",
+    "API_TARGET_BLOCKED": "the key's API restrictions do not include YouTube Data API v3",
+    "ipRefererBlocked": "the key's application restrictions (IP address or referrer) block requests from this server",
+    "API_KEY_IP_ADDRESS_BLOCKED": "the key's IP address restriction blocks this server",
+    "API_KEY_HTTP_REFERRER_BLOCKED": "the key's HTTP referrer restriction blocks this server-side request",
+    "ACCESS_DENIED": "Google denied the request: the key's API or application restrictions, or the project's API enablement, block it",
+    "forbidden": "Google denied the request: the key's API or application restrictions, or the project's API enablement, block it",
+    "insufficientPermissions": "the key is not permitted to call this endpoint",
+}
+
+
 def classify(status: int | None, body: bytes) -> YouTubeError:
-    reason, message = None, ""
+    """Map the real upstream response to a specific failure. A 403 is NOT assumed to be an invalid key."""
+    reason, detail, gstatus, message = None, None, None, ""
     try:
         err = json.loads(body or b"{}").get("error", {})
         reason = (err.get("errors") or [{}])[0].get("reason")
+        gstatus = err.get("status")
+        detail = next((d.get("reason") for d in err.get("details", []) if isinstance(d, dict) and d.get("reason")), None)
         message = str(err.get("message") or "")[:160]
-    except (ValueError, AttributeError, IndexError):
+    except (ValueError, AttributeError, IndexError, TypeError):
         pass
+    code = detail or reason                                 # the most specific identifier Google returned
     if status is None:
         return YouTubeError("connection", "Could not reach the YouTube API")
-    if status == 429 or reason in ("quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded", "userRateLimitExceeded"):
-        return YouTubeError("rate", "YouTube API quota or rate limit reached", status, reason)
+    if status == 429 or reason in ("quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded", "userRateLimitExceeded") or gstatus == "RESOURCE_EXHAUSTED":
+        return YouTubeError("rate", "YouTube API quota or rate limit reached", status, code)
     if status >= 500:
-        return YouTubeError("connection", f"YouTube API returned {status}", status, reason)
-    if status == 401 or reason in ("keyInvalid", "keyExpired", "forbidden", "accessNotConfigured", "ipRefererBlocked",
-                                   "apiKeyNotValid", "API_KEY_INVALID") or "API key" in message:
-        why = {"accessNotConfigured": "the YouTube Data API v3 is not enabled for this key's Google Cloud project",
-               "ipRefererBlocked": "the key's restrictions block requests from this server",
-               "keyExpired": "the API key has expired"}.get(reason or "", "the API key was rejected")
-        return YouTubeError("auth", f"Authentication failed: {why}", status, reason)
+        return YouTubeError("connection", f"YouTube API returned {status}", status, code)
+    if status == 401 or code in KEY_REJECTED or reason in KEY_REJECTED or "API key not valid" in message or "API key expired" in message:
+        why = "the API key has expired" if "xpired" in f"{code}{message}" else "the API key is not valid (revoked, deleted or mistyped)"
+        return YouTubeError("auth", f"API key rejected: {why}", status, code)
+    if status == 403 or gstatus == "PERMISSION_DENIED":
+        why = RESTRICTED_WHY.get(detail or "") or RESTRICTED_WHY.get(reason or "") or "Google denied the request for this key"
+        return YouTubeError("restricted", f"API access restricted: {why}", status, code)
     if status == 404:
-        return YouTubeError("notfound", "Resource not found", status, reason)
-    return YouTubeError("bad", f"YouTube API rejected the request ({status}{', ' + reason if reason else ''})", status, reason)
+        return YouTubeError("notfound", "Resource not found", status, code)
+    return YouTubeError("bad", f"YouTube API rejected the request ({status}{', ' + str(code) if code else ''})", status, code)
 
 
 def default_transport(url: str, timeout: float) -> tuple[int, dict, bytes]:
@@ -327,8 +348,11 @@ class YouTubeLive:
         log(logger, logging.WARNING, "youtube_poll_failed", kind=exc.kind, status=exc.status, reason=exc.reason)
         if exc.kind == "rate":
             return self._rate_state(now, f"YouTube API quota reached; polling resumes {self._reset_text(now)}. Showing the last data.")
-        state = {"auth": "authentication_failed", "connection": "connection_failed"}.get(exc.kind, "connection_failed")
-        self.book.report(self.pid, state, f"{exc} Showing the last data." if exc.kind != "auth" else f"{exc}. Check YOUTUBE_API_KEY and its restrictions.", ok=False)
+        state = {"auth": "api_key_rejected", "restricted": "api_access_restricted"}.get(exc.kind, "connection_failed")
+        fix = {"api_key_rejected": " Replace YOUTUBE_API_KEY with a valid key.",
+               "api_access_restricted": " In Google Cloud > APIs & Services > Credentials, allow YouTube Data API v3 on the key (API restrictions) and avoid IP restrictions on serverless hosts."}.get(state, "")
+        self.book.report(self.pid, state, f"{exc}.{fix}" if fix else f"{exc} Showing the last data.", ok=False,
+                         details={"upstream_status": exc.status, "upstream_reason": exc.reason})
         return {"status": state, "message": str(exc)}
 
     def _poll_videos(self, client, ids, tracked, chan_by_key, now) -> dict[str, list[dict]]:
@@ -396,14 +420,28 @@ class YouTubeLive:
         self.ext.store.set_meta("youtube_pruned_on", now.date().isoformat())
 
     # -- lazy polling (serverless) --------------------------------------------------------------
-    def ensure_polled(self) -> None:
-        """Poll on read when no background thread is running (Vercel). Rate-limited to one poll per interval."""
+    def ensure_polled(self, wait: float = 30) -> None:
+        """Poll on read when no background thread is running (Vercel). Rate-limited to one poll per interval.
+
+        A request that arrives while another request's poll is running waits for it (bounded) instead of reading the
+        half-empty state of a cold instance and showing "Polling for the first time".
+        """
         s = self.settings
         if not (s.youtube_enabled and s.youtube_api_key) or s.youtube_poll_background:
             return
+        if self._lock.locked():
+            if self._lock.acquire(timeout=wait):
+                self._lock.release()
+            return
         if time.monotonic() - self._last_attempt < s.youtube_poll_seconds and self._last_attempt:
             return
-        self.poll()
+        if self.poll().get("status") == "already_running" and self._lock.acquire(timeout=wait):
+            self._lock.release()
+
+    def is_settled(self) -> bool:
+        """True once the latest poll produced a definite, successful result: safe for a shared cache to keep."""
+        row = self.book.row(self.pid)
+        return bool(row and row["state"] in OK_STATES and not self.book.is_syncing(self.pid))
 
     # -- reads ---------------------------------------------------------------------------------
     def live(self) -> dict:
@@ -440,28 +478,40 @@ class YouTubeLive:
                    "scheduled": "Not live now; a broadcast is scheduled", "not_live": "No livestream is broadcasting right now.",
                    "api_key_missing": "YOUTUBE_API_KEY is not set on the server.", "disabled": "YouTube is switched off.",
                    "quota_exceeded": "YouTube API quota reached; status unknown until it resets.",
-                   "api_error": "YouTube rejected the API key; status unknown.",
+                   "api_key_rejected": "YouTube rejected the API key; status unknown.",
+                   "api_access_restricted": "The API key is valid but restricted from YouTube Data API v3; status unknown.",
                    "connection_error": "Could not reach YouTube; status unknown.",
                    "stale": "The last successful check is too old to show as current.",
                    "unverified": c.get("note") or "Channel identity could not be verified.",
                    "pending": "Waiting for the first YouTube poll.", "synchronising": "Polling YouTube for the first time."}[status]
             if status == "live" and hidden:
                 msg += f"; viewer count hidden on {len(hidden)}"
+            if is_stale and streams:
+                known = [st for st in streams if st["viewers"] is not None]
+                if known:
+                    msg += f" Last known viewers {sum(st['viewers'] for st in known):,}, observed {max(st['polled_at'] for st in known)}; not current."
             out.append({"key": c["key"], "name": c["name"], "handle": c["handle"], "domain": c["domain"], "logo": platform.logo(s, c["domain"]),
                         "channel_id": c.get("channel_id"), "verified": bool(c.get("verified")),
                         "url": f"https://www.youtube.com/channel/{c['channel_id']}" if c.get("channel_id") else None,
                         "status": status, "state": _legacy_state(status), "message": msg, "stale": is_stale,
-                        "last_checked": polled or last_attempt, "last_successful_check": last_ok,
+                        "last_checked": last_attempt or polled, "last_successful_check": last_ok,
                         "total_viewers": sum(counted) if counted else None, "stream_count": len(streams),
                         "streams": [{"video_id": st["video_id"], "title": st["title"], "viewers": st["viewers"],
                                      "viewers_available": st["viewers"] is not None, "started_at": st["started_at"],
+                                     "observed_at": st["polled_at"], "is_current": not is_stale,
                                      "thumbnail_url": st.get("thumbnail_url"), "total_views": st.get("view_count"),
                                      "url": f"https://www.youtube.com/watch?v={st['video_id']}"} for st in streams],
-                        "scheduled": [{"video_id": st["video_id"], "title": st["title"], "scheduled_at": st["scheduled_at"],
+                        "scheduled": [{"video_id": st["video_id"], "title": st["title"], "scheduled_at": st["scheduled_at"], "observed_at": st["polled_at"],
                                        "thumbnail_url": st.get("thumbnail_url"), "url": f"https://www.youtube.com/watch?v={st['video_id']}"}
                                       for st in upcoming]})
         used = self.quota_used(now)
-        return {"source": "YouTube Data API v3", "classification": "Platform-reported livestream viewers",
+        try:
+            det = json.loads((row or {}).get("details") or "{}")
+        except ValueError:
+            det = {}
+        diagnostic = {"state": last_state, "message": (row or {}).get("message"), "last_attempt_at": last_attempt, "last_success_at": last_ok,
+                      "upstream_status": det.get("upstream_status"), "upstream_reason": det.get("upstream_reason")}
+        return {"diagnostic": diagnostic, "source": "YouTube Data API v3", "classification": "Platform-reported livestream viewers",
                 "measurement_type": "Concurrent viewers of individual YouTube livestreams (platform-reported)",
                 "refresh_frequency": f"Server polls every {s.youtube_poll_seconds}s; dashboard refreshes every 30s",
                 "not_audience_note": NOTE, "polled_at": polled, "last_successful_poll": last_ok, "channels": out,

@@ -109,12 +109,13 @@ export interface PopulationAudience {
   measured_audience: { period: { start: string; end: string; type: string }; reach_thousands: number | null; reach_pct: number | null; channel: string | null; reach_pct_basis: string } | null
   comparison: { comparable: boolean; note: string }; last_updated: { population: string | null; audience: string | null }
 }
-export type YtStatus = "live" | "not_live" | "scheduled" | "viewers_unavailable" | "api_key_missing" | "quota_exceeded" | "connection_error" | "api_error" | "stale" | "unverified" | "disabled" | "pending" | "synchronising"
+export type YtStatus = "live" | "not_live" | "scheduled" | "viewers_unavailable" | "api_key_missing" | "quota_exceeded" | "connection_error" | "api_key_rejected" | "api_access_restricted" | "stale" | "unverified" | "disabled" | "pending" | "synchronising"
 export interface YtLiveChannel {
   key: string; name: string; domain: string; logo: { url: string } | null; channel_id: string | null; url: string | null; status: YtStatus; message: string; stale: boolean
   last_checked: string | null; last_successful_check: string | null; total_viewers: number | null; stream_count: number
-  streams: { video_id: string; title: string; viewers: number | null; viewers_available: boolean; started_at: string | null; thumbnail_url: string | null; url: string }[]
-  scheduled: { video_id: string; title: string; scheduled_at: string | null; thumbnail_url: string | null; url: string }[]
+  streams: { video_id: string; title: string; viewers: number | null; viewers_available: boolean; started_at: string | null; observed_at: string | null; is_current: boolean; thumbnail_url: string | null; url: string }[]
+  scheduled: { video_id: string; title: string; scheduled_at: string | null; observed_at?: string | null; thumbnail_url: string | null; url: string }[]
 }
-export interface YtLive { source: string; not_audience_note: string; attribution: string; polled_at: string | null; last_successful_poll: string | null; channels: YtLiveChannel[]; quota: { used: number; limit: number; guard_at: number; resets_at: string; unit: string } }
+export interface YtDiagnostic { state: string | null; message: string | null; last_attempt_at: string | null; last_success_at: string | null; upstream_status: number | null; upstream_reason: string | null }
+export interface YtLive { diagnostic?: YtDiagnostic; source: string; not_audience_note: string; attribution: string; polled_at: string | null; last_successful_poll: string | null; channels: YtLiveChannel[]; quota: { used: number; limit: number; guard_at: number; resets_at: string; unit: string } }
 export interface SourcesStatus { generated_at: string; sources: { id: string; name: string; state: string; state_label?: string; severity?: string; message: string; last_success_at: string | null; age_seconds?: number | null; refresh_frequency: string; classification: string }[]; barb: { imported: boolean; last_updated: string | null; latest_period: string | null; source_url: string } }

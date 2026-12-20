@@ -16,7 +16,9 @@ STATES: dict[str, tuple[str, str, str]] = {
     "connecting": ("Connecting", "info", "pending"),
     "synchronising": ("Synchronising", "info", "sync"),
     "api_key_required": ("API key required", "warn", "key"),
-    "authentication_failed": ("Authentication failed", "bad", "lock"),
+    "authentication_failed": ("Authentication failed", "bad", "lock"),            # legacy alias of api_key_rejected
+    "api_key_rejected": ("API key rejected", "bad", "lock"),
+    "api_access_restricted": ("API access restricted", "bad", "block"),
     "rate_limit_exceeded": ("Rate limit exceeded", "warn", "speed"),
     "no_active_livestream": ("No active livestream", "neutral", "videocam_off"),
     "licence_required": ("Licence required", "warn", "badge"),
