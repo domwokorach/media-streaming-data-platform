@@ -33,10 +33,14 @@ def _int(name: str, default: int, minimum: int = 0) -> int:
 
 def _default_db() -> str:
     explicit = os.getenv("SQLITE_PATH")
-    if explicit:
+    serverless = bool(os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME"))
+    if explicit and not (serverless and explicit != ":memory:" and not explicit.startswith("/tmp/")):  # nosec B108
         return explicit
+    if explicit:
+        # Serverless filesystems are read-only except /tmp; a path copied from a local .env would 500 every request.
+        log.warning("sqlite_path_ignored", extra={"hint": "SQLITE_PATH is outside /tmp on a serverless host; using /tmp/events.db"})
     # Vercel's filesystem is read-only except /tmp (ephemeral, per instance).
-    return "/tmp/events.db" if os.getenv("VERCEL") else "var/events.db"  # nosec B108 - Vercel scratch space
+    return "/tmp/events.db" if serverless else "var/events.db"  # nosec B108 - serverless scratch space
 
 
 def _production() -> bool:

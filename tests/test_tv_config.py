@@ -32,3 +32,15 @@ def test_real_values_are_unchanged(monkeypatch):
     monkeypatch.setenv("OPERATOR_API_KEY", "real-key")
     s = Settings.from_env()
     assert s.dashboard_public is False and s.operator_api_key == "real-key"
+
+
+def test_serverless_ignores_a_read_only_sqlite_path(monkeypatch):
+    from services.tv.config import Settings
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("SQLITE_PATH", "var/events.db")
+    assert Settings.from_env().db_path == "/tmp/events.db"
+    monkeypatch.setenv("SQLITE_PATH", "/tmp/custom.db")
+    assert Settings.from_env().db_path == "/tmp/custom.db"
+    monkeypatch.delenv("VERCEL")
+    monkeypatch.setenv("SQLITE_PATH", "var/local.db")
+    assert Settings.from_env().db_path == "var/local.db"
