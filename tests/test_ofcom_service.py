@@ -204,3 +204,13 @@ def test_client_is_built_with_the_region_and_profile_and_no_credentials(monkeypa
 def test_settings_never_hold_secrets():
     fields = {f for f in OfcomSettings.__dataclass_fields__}
     assert not [f for f in fields if any(w in f for w in ("secret", "key", "token", "password"))]
+
+
+@pytest.mark.parametrize("bad", ["../etc/passwd", "..", "a/b", "/abs", "tv-industry/../../x", "UPPER", "", "x" * 80, "a\\b", "a\x00b"])
+def test_cache_refuses_ids_that_could_leave_the_cache_directory(tmp_path, bad):
+    svc, fake = make_ofcom(tmp_path)
+    assert svc.cache.get(bad) is None
+    with pytest.raises(ValueError):
+        svc.cache.put({"id": bad, "schema_version": 1})
+    assert not any(p.name.endswith(".json") for p in tmp_path.parent.glob("*.json"))
+    assert fake.calls == []

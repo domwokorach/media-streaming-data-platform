@@ -550,6 +550,7 @@ instance restores those files before serving audience reads. Changes use `change
 | Failed S3 checks never overwrite good data; invalid files produce an `invalid` record that is not served as data | A transient outage or a bad upload must not blank the dashboard or publish wrong numbers |
 | No estimation: `-` is missing, unavailable datasets are omitted with a warning, KPIs are single published rows | The data is official statistics; inventing or summing across incompatible bases would mislead |
 | Inferred units are flagged (`unit_basis: inferred`) | PSB spend and radio revenue carry no unit in the files |
+| Identity Center permission sets (read-only; scoped deployer) + a permissions boundary on the Lambda role: no root, no access keys, no privilege escalation path via PassRole/AttachRolePolicy |
 | IAM role in production, named profile locally, `OFCOM_AWS_PROFILE` ignored on Lambda | No long-lived key exists anywhere; settings hold no secret field (tested) |
 | Barb file with no dates is never imported | A guessed period would make every change calculation wrong; the upload time is not a reporting period |
 | Content-hash ledger + explicit `replace` | Re-uploads cannot double-count; a corrected file is a recorded revision, not a silent overwrite |
@@ -562,7 +563,7 @@ schema failure → `502` naming the failed checks; one PSB file missing → the 
 limited with the other write routes. The Lambda role grants `s3:GetObject`/`s3:ListBucket` on this bucket only (template test asserts no wildcard resources).
 
 **Known limitations.** Units for PSB spend and radio revenue are inferred, not stated by Ofcom. Licence terms are not stated in the files. The
-`media-platform` local profile is an AWS root login session (see README). Reporting periods are years as published; the files do not say whether they are
+Reporting periods are years as published; the files do not say whether they are
 calendar or financial years (only the radio file name says calendar).
 
 ## Security architecture

@@ -43,7 +43,13 @@ Parameters:
     Default: barb/processed/
     Description: Key prefix where every imported Barb period is persisted (Lambda's disk is ephemeral). Empty disables persistence, so history would be lost on a cold start. The raw CSV under barb/raw/ is read-only to the function.
 
+  PermissionsBoundaryArn:
+    Type: String
+    Default: ""
+    Description: Permissions boundary for the execution role (output LambdaBoundaryArn of infrastructure/aws/identities.yml). The deployer identity may only create the role with it.
+
 Conditions:
+  HasBoundary: !Not [!Equals [!Ref PermissionsBoundaryArn, ""]]
   SharedOfcomCache: !Not [!Equals [!Ref OfcomProcessedPrefix, ""]]
   PersistBarb: !Not [!Equals [!Ref BarbPrefix, ""]]
   DeployFunction: !Not [!Equals [!Ref ImageUri, ""]]
@@ -64,6 +70,7 @@ Resources:
     Type: AWS::IAM::Role
     Condition: DeployFunction
     Properties:
+      PermissionsBoundary: !If [HasBoundary, !Ref PermissionsBoundaryArn, !Ref "AWS::NoValue"]
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:

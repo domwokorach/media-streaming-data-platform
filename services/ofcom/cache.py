@@ -6,6 +6,7 @@ Large source files are never downloaded to answer a request. A cached record is 
 import json
 import logging
 import os
+import re
 import tempfile
 import threading
 from pathlib import Path
@@ -14,6 +15,7 @@ from .s3 import OfcomSourceError, S3Source
 
 log = logging.getLogger("ofcom.cache")
 SCHEMA_VERSION = 1
+_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")      # registry ids only: never a path fragment
 
 
 class AnalyticsCache:
@@ -25,9 +27,18 @@ class AnalyticsCache:
         self._lock = threading.Lock()
 
     def _path(self, dataset_id: str) -> Path:
-        return self.dir / f"{dataset_id}.json"
+        """Cache file for a dataset id. The id is validated here as well as at the API, so no caller can reach outside the cache directory."""
+        if not _ID.fullmatch(dataset_id):
+            raise ValueError("invalid dataset id")
+        base = self.dir.resolve()
+        path = (base / f"{dataset_id}.json").resolve()
+        if path.parent != base:
+            raise ValueError("invalid dataset id")
+        return path
 
     def get(self, dataset_id: str) -> dict | None:
+        if not _ID.fullmatch(dataset_id):
+            return None
         with self._lock:
             hit = self._mem.get(dataset_id)
         if hit:

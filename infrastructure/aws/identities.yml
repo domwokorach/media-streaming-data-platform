@@ -1,0 +1,240 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  media-platform identities. No root use and no long-lived access keys: people sign in with IAM Identity Center (aws sso login) and receive
+  temporary credentials. Two least-privilege permission sets (S3 read-only for local development; scoped deployment for the Lambda stack)
+  and a permissions boundary that caps the Lambda execution role, so even the deployer cannot create an over-privileged role.
+  Deploy once from an administrator session:  aws cloudformation deploy --template-file infrastructure/aws/identities.yml
+  --stack-name media-platform-identities --capabilities CAPABILITY_NAMED_IAM --parameter-overrides InstanceArn=... PrincipalId=...
+
+Parameters:
+  InstanceArn:
+    Type: String
+    Description: IAM Identity Center instance ARN (aws sso-admin list-instances).
+  PrincipalId:
+    Type: String
+    Description: Identity Center user id that receives both permission sets (aws identitystore list-users).
+  DataBucket:
+    Type: String
+    Default: media-streaming-ofcom-data
+  StackName:
+    Type: String
+    Default: media-platform-lambda
+    Description: The application stack the deployer may manage. Nothing else.
+
+Resources:
+  # Caps whatever the Lambda role could ever be granted: S3 on this bucket only, and its own log group.
+  LambdaBoundary:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: media-platform-lambda-boundary
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents]
+            Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/media-platform-api*
+          - Effect: Allow
+            Action: s3:GetObject
+            Resource: !Sub arn:${AWS::Partition}:s3:::${DataBucket}/*
+          - Effect: Allow
+            Action: s3:ListBucket
+            Resource: !Sub arn:${AWS::Partition}:s3:::${DataBucket}
+          - Effect: Allow
+            Action: s3:PutObject
+            Resource:
+              - !Sub arn:${AWS::Partition}:s3:::${DataBucket}/processed/ofcom/*
+              - !Sub arn:${AWS::Partition}:s3:::${DataBucket}/barb/processed/*
+
+  ReadOnlyPermissionSet:
+    Type: AWS::SSO::PermissionSet
+    Properties:
+      InstanceArn: !Ref InstanceArn
+      Name: MediaPlatformS3ReadOnly
+      Description: Local development - read the Ofcom and Barb objects. Cannot write, delete or change anything.
+      SessionDuration: PT8H
+      InlinePolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: s3:GetObject
+            Resource: !Sub arn:${AWS::Partition}:s3:::${DataBucket}/*
+          - Effect: Allow
+            Action: [s3:ListBucket, s3:GetBucketLocation]
+            Resource: !Sub arn:${AWS::Partition}:s3:::${DataBucket}
+
+  DeployerPermissionSet:
+    Type: AWS::SSO::PermissionSet
+    Properties:
+      InstanceArn: !Ref InstanceArn
+      Name: MediaPlatformDeployer
+      Description: Deploy the media-platform Lambda stack (CloudFormation, ECR image, Lambda, its log group and execution role). Nothing else.
+      SessionDuration: PT4H
+      InlinePolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: StackChangeSets
+            Effect: Allow
+            Action:
+              - cloudformation:CreateChangeSet
+              - cloudformation:ExecuteChangeSet
+              - cloudformation:DescribeChangeSet
+              - cloudformation:DeleteChangeSet
+              - cloudformation:ListChangeSets
+              - cloudformation:CreateStack
+              - cloudformation:UpdateStack
+              - cloudformation:DeleteStack
+              - cloudformation:DescribeStacks
+              - cloudformation:DescribeStackEvents
+              - cloudformation:DescribeStackResource
+              - cloudformation:DescribeStackResources
+              - cloudformation:ListStackResources
+              - cloudformation:GetTemplate
+              - cloudformation:GetTemplateSummary
+            Resource: !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${StackName}/*
+          - Sid: StackGlobalReads
+            Effect: Allow
+            Action: [cloudformation:ValidateTemplate, cloudformation:ListStacks, sts:GetCallerIdentity]
+            Resource: "*"
+          - Sid: EcrLogin
+            Effect: Allow
+            Action: ecr:GetAuthorizationToken
+            Resource: "*"
+          - Sid: EcrRepository
+            Effect: Allow
+            Action:
+              - ecr:CreateRepository
+              - ecr:DeleteRepository
+              - ecr:DescribeRepositories
+              - ecr:DescribeImages
+              - ecr:ListImages
+              - ecr:BatchGetImage
+              - ecr:BatchDeleteImage
+              - ecr:BatchCheckLayerAvailability
+              - ecr:GetDownloadUrlForLayer
+              - ecr:InitiateLayerUpload
+              - ecr:UploadLayerPart
+              - ecr:CompleteLayerUpload
+              - ecr:PutImage
+              - ecr:PutLifecyclePolicy
+              - ecr:GetLifecyclePolicy
+              - ecr:DeleteLifecyclePolicy
+              - ecr:PutImageScanningConfiguration
+              - ecr:DescribeImageScanFindings
+              - ecr:TagResource
+              - ecr:ListTagsForResource
+            Resource: !Sub arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/media-platform-lambda
+          - Sid: LambdaFunction
+            Effect: Allow
+            Action:
+              - lambda:CreateFunction
+              - lambda:DeleteFunction
+              - lambda:GetFunction
+              - lambda:GetFunctionConfiguration
+              - lambda:UpdateFunctionCode
+              - lambda:UpdateFunctionConfiguration
+              - lambda:PublishVersion
+              - lambda:AddPermission
+              - lambda:RemovePermission
+              - lambda:GetPolicy
+              - lambda:CreateFunctionUrlConfig
+              - lambda:UpdateFunctionUrlConfig
+              - lambda:DeleteFunctionUrlConfig
+              - lambda:GetFunctionUrlConfig
+              - lambda:PutFunctionConcurrency
+              - lambda:DeleteFunctionConcurrency
+              - lambda:TagResource
+              - lambda:UntagResource
+              - lambda:ListTags
+            Resource: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:media-platform-api
+          - Sid: LogGroup
+            Effect: Allow
+            Action:
+              - logs:CreateLogGroup
+              - logs:DeleteLogGroup
+              - logs:PutRetentionPolicy
+              - logs:TagResource
+              - logs:ListTagsForResource
+              - logs:ListTagsLogGroup
+              - logs:FilterLogEvents
+              - logs:GetLogEvents
+              - logs:DescribeLogStreams
+            Resource:
+              - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/media-platform-api
+              - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/media-platform-api:*
+          - Sid: LogGroupDescribe
+            Effect: Allow
+            Action: logs:DescribeLogGroups
+            Resource: "*"
+          # IAM is the escalation path, so it is narrow: only roles of this stack, only with the boundary, only the basic-execution
+          # managed policy, and only passable to Lambda.
+          - Sid: CreateExecutionRoleWithBoundary
+            Effect: Allow
+            Action: [iam:CreateRole, iam:PutRolePermissionsBoundary]
+            Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${StackName}-*
+            Condition:
+              StringEquals:
+                iam:PermissionsBoundary: !Ref LambdaBoundary
+          - Sid: ManageExecutionRole
+            Effect: Allow
+            Action:
+              - iam:GetRole
+              - iam:DeleteRole
+              - iam:PutRolePolicy
+              - iam:GetRolePolicy
+              - iam:DeleteRolePolicy
+              - iam:ListRolePolicies
+              - iam:ListAttachedRolePolicies
+              - iam:UpdateAssumeRolePolicy
+              - iam:TagRole
+              - iam:UntagRole
+            Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${StackName}-*
+          - Sid: AttachOnlyBasicExecution
+            Effect: Allow
+            Action: [iam:AttachRolePolicy, iam:DetachRolePolicy]
+            Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${StackName}-*
+            Condition:
+              ArnEquals:
+                iam:PolicyARN: !Sub arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+          - Sid: PassRoleToLambdaOnly
+            Effect: Allow
+            Action: iam:PassRole
+            Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${StackName}-*
+            Condition:
+              StringEquals:
+                iam:PassedToService: lambda.amazonaws.com
+          - Sid: BoundaryCannotBeRemoved
+            Effect: Deny
+            Action: [iam:DeleteRolePermissionsBoundary]
+            Resource: "*"
+          - Sid: OnlyThisRegion
+            Effect: Deny
+            NotAction: [iam:*, sts:*, cloudformation:ValidateTemplate, cloudformation:ListStacks]
+            Resource: "*"
+            Condition:
+              StringNotEquals:
+                aws:RequestedRegion: eu-west-2
+
+  ReadOnlyAssignment:
+    Type: AWS::SSO::Assignment
+    Properties:
+      InstanceArn: !Ref InstanceArn
+      PermissionSetArn: !GetAtt ReadOnlyPermissionSet.PermissionSetArn
+      PrincipalId: !Ref PrincipalId
+      PrincipalType: USER
+      TargetId: !Ref AWS::AccountId
+      TargetType: AWS_ACCOUNT
+
+  DeployerAssignment:
+    Type: AWS::SSO::Assignment
+    Properties:
+      InstanceArn: !Ref InstanceArn
+      PermissionSetArn: !GetAtt DeployerPermissionSet.PermissionSetArn
+      PrincipalId: !Ref PrincipalId
+      PrincipalType: USER
+      TargetId: !Ref AWS::AccountId
+      TargetType: AWS_ACCOUNT
+
+Outputs:
+  LambdaBoundaryArn:
+    Value: !Ref LambdaBoundary
+    Description: Pass as PermissionsBoundaryArn to the Lambda stack.

@@ -53,3 +53,40 @@ def test_no_aws_credentials_are_committed_anywhere_in_the_tracked_tree():
             except OSError:
                 pass
     assert not hits, hits
+
+
+IDENTITIES = (ROOT / "infrastructure/aws/identities.yml").read_text()
+
+
+def test_identities_use_temporary_sso_credentials_never_users_or_access_keys():
+    assert "AWS::SSO::PermissionSet" in IDENTITIES and "AWS::SSO::Assignment" in IDENTITIES
+    assert not re.search(r"AWS::IAM::(User|AccessKey|Group)\b", IDENTITIES)
+    assert "SessionDuration: PT8H" in IDENTITIES and "SessionDuration: PT4H" in IDENTITIES      # short-lived sessions
+
+
+def test_read_only_permission_set_cannot_write_and_is_limited_to_the_bucket():
+    block = IDENTITIES[IDENTITIES.index("ReadOnlyPermissionSet:"):IDENTITIES.index("DeployerPermissionSet:")]
+    actions = re.findall(r"Action:\s*(.+)", block)
+    assert actions and all(("Put" not in a and "Delete" not in a and "*" not in a) for a in actions), actions
+    assert all("${DataBucket}" in r for r in re.findall(r"Resource:\s*(.+)", block))
+
+
+def test_deployer_is_scoped_to_this_stack_and_cannot_escalate_privilege():
+    block = IDENTITIES[IDENTITIES.index("DeployerPermissionSet:"):IDENTITIES.index("ReadOnlyAssignment:")]
+    assert not re.search(r"Action:\s*['\"]?\*", block) and "iam:*" not in block.split("NotAction")[0]
+    assert "AdministratorAccess" not in IDENTITIES and "iam:CreateUser" not in block and "iam:CreateAccessKey" not in block
+    # roles may only be created with the boundary, only the basic-execution managed policy may be attached, and PassRole is Lambda-only
+    assert "iam:PermissionsBoundary: !Ref LambdaBoundary" in block
+    assert "iam:PolicyARN: !Sub arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole" in block
+    assert "iam:PassedToService: lambda.amazonaws.com" in block
+    assert re.search(r"Effect: Deny\s+Action: \[iam:DeleteRolePermissionsBoundary\]", block)
+    assert "aws:RequestedRegion: eu-west-2" in block
+    # every non-global resource is pinned to this stack / repository / function / log group
+    pinned = re.findall(r"Resource:\s*(?:\n\s+- )?(.+)", block)
+    assert all(r.strip() == '"*"' or any(k in r for k in ("${StackName}", "media-platform-lambda", "media-platform-api")) for r in pinned), pinned
+
+
+def test_boundary_caps_the_lambda_role_to_the_bucket_and_its_log_group_and_the_template_applies_it():
+    b = IDENTITIES[IDENTITIES.index("LambdaBoundary:"):IDENTITIES.index("ReadOnlyPermissionSet:")]
+    assert "s3:*" not in b and "iam:" not in b and "${DataBucket}" in b and "log-group:/aws/lambda/media-platform-api" in b
+    assert "PermissionsBoundary: !If [HasBoundary, !Ref PermissionsBoundaryArn" in TEMPLATE

@@ -39,6 +39,8 @@ The FastAPI backend also runs on AWS Lambda as a container image (`Dockerfile.la
 
 **Cost (approximate; confirm in your account):** Lambda's always-free tier covers 1M requests and 400,000 GB-seconds per month; the Function URL is free; CloudWatch Logs stay inside the 5 GB free tier at demo traffic (14-day retention). ECR private storage is free for 500 MB for the first 12 months, then about $0.10/GB-month (the 215 MB image is roughly $0.02/month). Expected demo cost: about $0.
 
+**Identities first.** Deploy `infrastructure/aws/identities.yml` once from an administrator session (see the template header). Then use `aws sso login --sso-session portfolio` and the `media-platform-deploy` profile for everything below; pass `PermissionsBoundaryArn=<LambdaBoundaryArn output>` to the application stack. Update an existing stack with `UsePreviousValue` for `OperatorApiKey`, `AdminApiKey` and `CronSecret` so the secrets are never re-typed.
+
 **Runbook** (replace region and account):
 
 1. `aws sts get-caller-identity` must succeed. Stop otherwise.

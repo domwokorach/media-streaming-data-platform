@@ -583,13 +583,26 @@ Row counts and periods were measured against the real bucket on 20 December 2026
 
 ### Credentials (never in the repository)
 
+**Identities** ([infrastructure/aws/identities.yml](infrastructure/aws/identities.yml), stack `media-platform-identities`): nobody uses the AWS root user or an access key.
+People sign in with IAM Identity Center (`aws sso login --sso-session portfolio`) and receive temporary credentials from one of two permission sets:
+
+| Profile | Permission set | Can |
+| --- | --- | --- |
+| `media-platform` (local development) | `MediaPlatformS3ReadOnly`, 8 h | read objects in the bucket; nothing else |
+| `media-platform-deploy` | `MediaPlatformDeployer`, 4 h | manage only the `media-platform-lambda` stack, its ECR repository, function, log group and execution role, in `eu-west-2` |
+
+The deployer cannot escalate: roles may only be created with the permissions boundary `media-platform-lambda-boundary` (S3 on this bucket and the function's own log
+group), only `AWSLambdaBasicExecutionRole` can be attached, `PassRole` is limited to Lambda, and removing the boundary is denied. The Lambda execution role is created by
+the stack with CloudWatch logging and the S3 access described below.
+
+
 - **Production (AWS Lambda):** the function's IAM role (`infrastructure/aws/lambda-api.yml`) grants `s3:GetObject` on the bucket's objects and
   `s3:ListBucket` on the bucket, nothing else. There is no access key in the template, image or environment.
 - **Local development:** a named AWS CLI profile. `aws login` profiles need the CRT extension, which is a project dependency
   (`botocore[crt]`).
 
 ```bash
-aws login --profile media-platform          # browser sign-in; stores a short-lived session, not a key
+aws sso login --sso-session portfolio        # browser sign-in; temporary credentials, no key
 aws sts get-caller-identity --profile media-platform
 cp .env.example .env                        # OFCOM_AWS_PROFILE=media-platform, OFCOM_S3_BUCKET, OFCOM_AWS_REGION
 pip install -e '.[dev]'
@@ -597,10 +610,6 @@ python -m services.ofcom validate           # stats and schema-checks all five f
 python -m services.ofcom ingest --force     # re-ingest everything; without --force only changed files are read
 make run                                    # then open http://127.0.0.1:8000/#/ofcom
 ```
-
-> **Security note.** The `media-platform` profile on the author's machine is a login session for the AWS account **root** user. Root is not
-> appropriate for day-to-day use; create an IAM Identity Center / IAM user limited to `s3:GetObject` and `s3:ListBucket` on this bucket and point
-> the profile at it.
 
 ### Schema validation
 
