@@ -265,7 +265,7 @@ No GDPR, ISO 27001, SOC 2 or other compliance or certification is claimed.
 - The dashboard's demo mode has **no authentication**: anyone who can reach it can act as any policy identity. Keep it on loopback, or use production mode with OIDC.
 - The provisioning store (`var/platform.db`) is a local SQLite file; anyone with file-system access can change it outside the service checks. The audit triggers protect against accidental changes, not a malicious local administrator.
 - Deployment evidence is recorded manually by an admin; it is not verified against the GitHub API.
-- No branch protection or required reviews on `master`.
+- No branch protection or required reviews on `master`: required checks are enforced by process (merge only when CI and CodeQL pass), not by GitHub.
 - Local services have no authentication and must not be exposed beyond loopback.
 - Terraform state is local and unencrypted beyond the file system.
 - `.dockerignore` lacks `*.tfplan` and credential-file patterns (defence in depth).
@@ -279,3 +279,14 @@ No GDPR, ISO 27001, SOC 2 or other compliance or certification is claimed.
 - Barb's site is not scraped and no undocumented endpoint is called. Review Barb's terms before redistributing imported figures publicly.
 - YouTube thumbnails are accepted only from `i.ytimg.com` and the page CSP allows only that host for them; external links use `rel="noreferrer noopener"`.
 - Missing or failed data is reported as such (`null`, `unavailable`, explicit status); no figure is estimated, simulated or defaulted to zero.
+
+## AWS S3, IAM and the Ofcom / Barb pipeline
+
+- **No root, no long-lived keys.** `infrastructure/aws/identities.yml` defines two IAM Identity Center permission sets that issue temporary credentials (`aws sso login`): `MediaPlatformS3ReadOnly` (8 h; `s3:GetObject` and `s3:ListBucket` on the data bucket only) for local development and `MediaPlatformDeployer` (4 h) for deployment. The AWS root login was used once to bootstrap these identities and is not used for development or deployment. Delete any permanent access key you no longer need (for example a `[default]` profile in `~/.aws/credentials`).
+- **The deployer cannot escalate.** It manages only the `media-platform-lambda` stack, its ECR repository, function, log group and execution role, in `eu-west-2`. Roles may only be created with the permissions boundary `media-platform-lambda-boundary`; only `AWSLambdaBasicExecutionRole` may be attached; `iam:PassRole` is limited to Lambda; removing the boundary is explicitly denied. Template tests assert each of these.
+- **Lambda execution role.** Created by the stack: CloudWatch Logs (basic execution), read on the bucket, and write only on `processed/ofcom/` and `barb/processed/`. The raw files (bucket root, `barb/raw/`) cannot be overwritten by the function. No access key exists in the template, image or function environment; Boto3 uses the role.
+- **The bucket stays private.** Verified 20 December 2026: all four Block Public Access settings on, no bucket policy, owner-only ACL, default AES-256 encryption. Nothing in the stack changes it. `GET /api/v1/ingestion/s3/status` and `/api/v1/ofcom/status` never return the bucket name, profile or credentials (tests assert this); S3 errors are reduced to short codes.
+- **Untrusted input.** Dataset ids never build a file path or object key (names come from the registry), Excel workbooks are size-limited (25 MB) and read in read-only mode, the Barb CSV is limited to 2 MB and verified before import, and the import is idempotent (content hash + ETag) with explicit `replace` for revisions. CodeQL `py/path-injection` was found and fixed in the cache layer during development.
+- **Operator actions.** `POST /api/v1/ofcom/refresh`, `/api/v1/ingestion/s3/barb/import` and `/barb/inspect` require the operator role and are rate limited with the other write routes.
+- **Data integrity.** Barb reporting dates are never inferred (the CSV states none); without confirmed dates nothing is imported and the dashboard reports the data as unavailable. Barb data is labelled historical, never real-time.
+
