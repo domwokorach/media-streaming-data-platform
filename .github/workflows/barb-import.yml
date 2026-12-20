@@ -1,0 +1,69 @@
+name: Barb import (manual)
+# Imports barb/raw/Weekly-Viewing-Summary-Report.csv from the private S3 bucket by calling the operator endpoint of the deployed app.
+# The CSV states no reporting dates, so the person running this supplies the Monday the period starts. Nothing is inferred.
+# Secrets: APP_URL and OPERATOR_API_KEY (the key the Lambda backend was deployed with). They are never echoed.
+on:
+  workflow_dispatch:
+    inputs:
+      period_start:
+        description: "Monday the reporting period starts (YYYY-MM-DD), e.g. 2026-11-02"
+        required: true
+        type: string
+      replace:
+        description: "Record a revision when a different file was already imported for this period"
+        required: false
+        default: false
+        type: boolean
+permissions:
+  contents: read
+concurrency:
+  group: barb-import
+  cancel-in-progress: false
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate the period start
+        env:
+          PERIOD_START: ${{ inputs.period_start }}
+        run: |
+          [[ "$PERIOD_START" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "::error::period_start must be YYYY-MM-DD"; exit 1; }
+          [ "$(date -u -d "$PERIOD_START" +%u 2>/dev/null)" = "1" ] || { echo "::error::period_start must be a real Monday"; exit 1; }
+      - name: Import from S3
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          OPERATOR_API_KEY: ${{ secrets.OPERATOR_API_KEY }}
+          PERIOD_START: ${{ inputs.period_start }}
+          REPLACE: ${{ inputs.replace }}
+        run: |
+          [ -n "$APP_URL" ] && [ -n "$OPERATOR_API_KEY" ] || { echo "::error::APP_URL / OPERATOR_API_KEY secrets are not configured"; exit 1; }
+          code=$(curl --silent --show-error --max-time 120 --retry 2 --retry-connrefused --output result.json --write-out '%{http_code}' \
+            -X POST -H "X-API-Key: $OPERATOR_API_KEY" \
+            "${APP_URL%/}/api/v1/ingestion/s3/barb/import?period_start=${PERIOD_START}&replace=${REPLACE}")
+          # Summarise without the verbose definition block; the response never contains credentials.
+          python3 - <<'PY'
+          import json
+          try:
+              d = json.load(open("result.json"))
+          except ValueError:
+              d = {"detail": "non-JSON response"}
+          d.pop("definition", None)
+          print(json.dumps(d, indent=2))
+          PY
+          echo "HTTP $code"
+          case "$code" in
+            200) python3 -c "import json,sys; sys.exit(0 if json.load(open('result.json')).get('status') in ('imported','unchanged','duplicate') else 1)" \
+                   || { echo "::error::The import did not store records (see status above)"; exit 1; } ;;
+            *) echo "::error::Import failed with HTTP $code"; exit 1 ;;
+          esac
+      - name: Confirm records are served
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+        run: |
+          curl --fail --silent --show-error --max-time 60 "${APP_URL%/}/api/audience" | python3 -c "
+          import json, sys
+          d = json.load(sys.stdin)
+          p = d.get('period') or {}
+          print('available:', d.get('available'), '| period:', p.get('start'), 'to', p.get('end'), '| channels:', len(d.get('channels', [])))
+          sys.exit(0 if d.get('available') and d.get('channels') else 1)"

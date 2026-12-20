@@ -108,3 +108,16 @@ def test_vercel_proxies_only_the_s3_backed_routes_to_the_lambda_backend():
         assert u.scheme == "https" and u.hostname.endswith(".lambda-url.eu-west-2.on.aws") and u.path.startswith(r["source"].split(":path")[0])
     assert len({urlparse(r["destination"]).hostname for r in cfg["rewrites"]}) == 1
     assert any(c["path"] == "/api/v1/ingestion/cron" for c in cfg["crons"])          # the existing cron is untouched
+
+
+def test_manual_barb_import_workflow_is_dispatch_only_validates_dates_and_never_echoes_secrets():
+    import yaml
+
+    text = (ROOT / ".github/workflows/barb-import.yml").read_text()
+    wf = yaml.safe_load(text)
+    on = wf.get("on", wf.get(True))
+    assert list(on) == ["workflow_dispatch"] and on["workflow_dispatch"]["inputs"]["period_start"]["required"] is True
+    assert wf["permissions"] == {"contents": "read"}
+    assert "${{ inputs." not in "\n".join(l for l in text.splitlines() if l.strip().startswith(("run:", "curl", "code=")))   # inputs only via env, never inlined in shell
+    assert "echo \"$OPERATOR_API_KEY" not in text and "set -x" not in text
+    assert "barb/import?period_start=" in text and "Monday" in text
