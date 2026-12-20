@@ -77,6 +77,7 @@ class TVmazeClient:
         url = f"{self.settings.tvmaze_url}{path}" + (f"?{urlencode(query, doseq=True)}" if query else "")
         attempts = self.settings.max_retries + 1
         last: Exception | None = None
+        slept = 0.0
         for attempt in range(attempts):
             self.throttle.acquire()
             started = time.monotonic()
@@ -100,20 +101,26 @@ class TVmazeClient:
             if not retryable:
                 raise last
             if attempt + 1 < attempts:
-                delay = self._backoff(attempt, headers.get("Retry-After") or headers.get("retry-after"))
+                delay = self._backoff(attempt, headers.get("Retry-After") or headers.get("retry-after"),
+                                      self.settings.max_backoff_seconds)
+                if slept + delay > self.settings.max_wait_seconds:
+                    break           # bounded: a serverless request must not sleep through its own timeout
+                if status == 429:
+                    self.throttle.cooldown(delay)   # every concurrent caller backs off, not just this one
+                slept += delay
                 log(logger, logging.WARNING, "upstream_retry", endpoint=path, status=status,
                     attempt=attempt + 1, delay_s=round(delay, 2))
                 self.sleep(delay)
         raise last or UpstreamError(f"{path} failed")
 
     @staticmethod
-    def _backoff(attempt: int, retry_after: str | None) -> float:
+    def _backoff(attempt: int, retry_after: str | None, ceiling: float = 30.0) -> float:
         if retry_after:
             try:
-                return min(float(retry_after), 60.0)
+                return max(0.0, min(float(retry_after), ceiling))
             except ValueError:
                 pass
-        return min(2 ** attempt, 30) + random.uniform(0, 0.25)  # noqa: S311 - jitter, not security
+        return min(2 ** attempt, ceiling) + random.uniform(0, 0.25)  # noqa: S311 - jitter, not security
 
     # -- endpoints ----------------------------------------------------------------------
     def schedule(self, country: str, date: str | None = None) -> object:

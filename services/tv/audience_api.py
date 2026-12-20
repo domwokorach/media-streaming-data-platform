@@ -109,14 +109,11 @@ def sources_status(request: Request, response: Response) -> dict:
     barb = barb_weekly.audience(svc.ext, barb_weekly.resolve_type(svc.ext))
     sources = []
     for p in providers:
-        if p["id"] == "barb":
-            p = {**p, "state": "connected" if barb["available"] else p["state"],
-                 "message": ("Barb weekly summary imported." if barb["available"] else
-                             "No Barb weekly summary imported yet (no public API; authorised CSV import).")}
         sources.append({"id": p["id"], "name": p["name"], "state": p["state"], "state_label": p.get("state_label"),
                         "severity": p.get("severity"), "message": p["message"], "last_attempt_at": p.get("last_attempt_at"),
                         "last_success_at": p.get("last_success_at"), "age_seconds": p.get("age_seconds"),
-                        "refresh_frequency": p["refresh_frequency"], "classification": p["classification"]})
+                        "refresh_frequency": p["refresh_frequency"], "classification": p["classification"],
+                        "published_at": p.get("published_at"), "details": p.get("details") or {}})
     if barb["available"] and not any(s["id"] == "barb" for s in sources):
         sources.append({"id": "barb", "name": "Barb weekly viewing summary", "state": "connected", "message": "Imported",
                         "last_success_at": barb["last_updated"], "refresh_frequency": "Weekly (authorised import)",

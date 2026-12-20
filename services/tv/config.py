@@ -39,6 +39,11 @@ def _default_db() -> str:
     return "/tmp/events.db" if os.getenv("VERCEL") else "var/events.db"  # nosec B108 - Vercel scratch space
 
 
+def _production() -> bool:
+    """True on the deployed hosts. Local development never writes to shared production storage unless asked to."""
+    return bool(os.getenv("VERCEL_ENV") == "production" or os.getenv("AWS_LAMBDA_FUNCTION_NAME") or os.getenv("K_SERVICE"))
+
+
 def _serverless() -> bool:
     return bool(os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME") or os.getenv("K_SERVICE") and os.getenv("YOUTUBE_SERVERLESS"))
 
@@ -51,6 +56,10 @@ class Settings:
     refresh_interval: int = 3600
     request_timeout: int = 30
     max_retries: int = 3
+    max_backoff_seconds: int = 30               # ceiling for one retry wait, including a server-sent Retry-After
+    max_wait_seconds: int = 45                  # total time one upstream call may spend sleeping between retries
+    schedule_archive: bool = True               # read per-day schedule slices from the shared warehouse when the local store lacks them
+    archive_writes: bool = False                # write slices to the warehouse; on by default only on deployed hosts
     cache_ttl: int = 3600
     timezone: str = "Europe/London"
     dashboard_public: bool = True
@@ -97,6 +106,10 @@ class Settings:
             refresh_interval=_int("TVMAZE_REFRESH_INTERVAL", 3600, 60),
             request_timeout=_int("API_REQUEST_TIMEOUT", 30, 1),
             max_retries=_int("API_MAX_RETRIES", 3),
+            max_backoff_seconds=_int("API_MAX_BACKOFF", 30, 1),
+            max_wait_seconds=_int("API_MAX_WAIT", 45, 1),
+            schedule_archive=_bool("SCHEDULE_ARCHIVE", True),
+            archive_writes=_bool("SCHEDULE_ARCHIVE_WRITES", _production()),
             cache_ttl=_int("API_CACHE_TTL", 3600),
             timezone=_env("APP_TIMEZONE", cls.timezone),
             dashboard_public=_bool("DASHBOARD_PUBLIC", True),

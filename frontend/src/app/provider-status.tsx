@@ -4,6 +4,7 @@ import type { ComponentType } from "react"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Button } from "@/components/ui/button"
 import { useApi } from "@/lib/api"
+import { londonDateTime } from "@/lib/format"
 import { go } from "./router"
 import type { Providers } from "@/lib/types"
 
@@ -37,7 +38,7 @@ export function ProviderStatus() {
         <p className="mb-2 text-sm font-medium">Data providers</p>
         <ul className="grid gap-2">
           {(data?.providers ?? []).map((p) => { const s = SEV[p.severity] ?? SEV.neutral, I = s.icon; return (
-            <li key={p.id} className="flex items-start gap-2 text-sm"><I className={`mt-0.5 size-4 shrink-0 ${s.cls}`} aria-hidden="true" /><div className="min-w-0"><p className="leading-tight font-medium">{p.name}: {p.state_label}</p><p className="text-muted-foreground text-xs break-words">{p.message}</p></div></li>) })}
+            <li key={p.id} className="flex items-start gap-2 text-sm"><I className={`mt-0.5 size-4 shrink-0 ${s.cls}`} aria-hidden="true" /><div className="min-w-0"><p className="leading-tight font-medium">{p.name}: {p.state_label}</p><p className="text-muted-foreground text-xs break-words">{p.message}</p><p className="text-muted-foreground text-xs">Last successful sync: {p.last_success_at ? londonDateTime(p.last_success_at) : "never"}</p></div></li>) })}
         </ul>
         <Button variant="link" size="sm" className="mt-2 h-auto p-0" onClick={() => go("data-sources")}>Open Data Sources</Button>
       </PopoverContent>

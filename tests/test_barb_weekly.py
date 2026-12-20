@@ -218,3 +218,14 @@ def test_parse_real_export_layout():
     a, b = out["four_week"]
     assert a == {"channel": "Chan A", "reach_thousands": 30000, "reach_pct": 50.0, "share_pct": 10.5, "avg_daily_minutes": 1.5}
     assert b["share_pct"] is None and b["avg_daily_minutes"] is None and b["reach_thousands"] == 0
+
+
+def test_provider_book_and_sources_status_agree_on_barb(tmp_path):
+    svc, _ = make_service(tmp_path)
+    c = TestClient(create_app(object(), svc))
+    assert next(p for p in svc.provider_status()["providers"] if p["id"] == "barb")["state"] == "provider_disabled"
+    load(svc.ext)
+    book = next(p for p in svc.provider_status()["providers"] if p["id"] == "barb")
+    health = next(s for s in c.get("/api/sources/status").json()["sources"] if s["id"] == "barb")
+    assert book["state"] == health["state"] == "connected"
+    assert book["last_success_at"] == health["last_success_at"] and book["published_at"]

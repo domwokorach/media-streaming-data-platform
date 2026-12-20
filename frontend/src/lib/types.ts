@@ -8,7 +8,9 @@ export interface MetricCard {
   unit: string | null; sparkline: number[]; source: string; classification: string; updated_at: string | null; tooltip: string | null; display: string | null; reason: string | null
 }
 export interface OverviewData {
-  cards: MetricCard[]; scheduled_hours: number; previous_scheduled_hours: number | null
+  cards: MetricCard[]; scheduled_hours: number | null; previous_scheduled_hours: number | null
+  comparison?: { available: boolean; basis: "full" | "elapsed" | null; days: number; reason: string | null } | null
+  schedule_coverage?: { days: number; complete_days: number; partial_days: number; missing_days: number; pending_days: number; complete: boolean }
   coverage: { first: string | null; last: string | null; days: number }
   genres: { genre: string; broadcasts: number }[]; hour_profile: { hour: number; broadcasts: number }[]
 }
@@ -69,7 +71,7 @@ export interface Quality {
   programmes: number; episodes: number; fields: { field: string; present: number; missing: number; completeness: number | null }[]
   episodes_missing_airstamp: number; orphan_episodes: number; possible_duplicate_names: number
 }
-export interface Provider { id: string; name: string; source: string; state: string; state_label: string; severity: string; message: string; classification: string; last_success_at: string | null; refresh_frequency: string }
+export interface Provider { id: string; name: string; source: string; state: string; state_label: string; severity: string; message: string; classification: string; last_success_at: string | null; refresh_frequency: string; details?: Record<string, unknown> }
 export interface Providers { providers: Provider[]; overall: { state: string; state_label: string; severity: string; message: string } }
 export interface Status {
   status: string; upstream: { state: string; requests: number; failed: number; availability: number | null; avg_latency_ms: number | null; p95_latency_ms: number | null }

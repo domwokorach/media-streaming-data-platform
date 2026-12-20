@@ -39,17 +39,26 @@ class UpstreamThrottle:
         self.limit, self.window, self.clock, self.sleep = limit, window, clock, sleep
         self._stamps: deque = deque()
         self._lock = threading.Lock()
+        self._blocked_until = 0.0
+
+    def cooldown(self, seconds: float) -> None:
+        """Pause every caller (not just the one that was rate limited) after an upstream 429."""
+        with self._lock:
+            self._blocked_until = max(self._blocked_until, self.clock() + max(0.0, seconds))
 
     def acquire(self) -> float:
         waited = 0.0
         while True:
             with self._lock:
                 now = self.clock()
-                while self._stamps and now - self._stamps[0] >= self.window:
-                    self._stamps.popleft()
-                if len(self._stamps) < self.limit:
-                    self._stamps.append(now)
-                    return waited
-                delay = self.window - (now - self._stamps[0])
+                if now < self._blocked_until:
+                    delay = self._blocked_until - now
+                else:
+                    while self._stamps and now - self._stamps[0] >= self.window:
+                        self._stamps.popleft()
+                    if len(self._stamps) < self.limit:
+                        self._stamps.append(now)
+                        return waited
+                    delay = self.window - (now - self._stamps[0])
             self.sleep(delay)
             waited += delay

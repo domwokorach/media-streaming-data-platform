@@ -66,6 +66,9 @@ export default function Overview() {
       </Section>
 
       <Section id="s-tv" title="Television and Streaming" desc={ov.data ? `Schedule metadata from TVmaze, ${ov.data.range.start_date} to ${ov.data.range.end_date}.` : "Schedule metadata from TVmaze."}>
+        {ov.data && !ov.data.data.comparison?.available && ov.data.data.comparison?.reason && <Note tone="warn">{ov.data.data.comparison.reason}</Note>}
+        {ov.data && ov.data.data.schedule_coverage && !ov.data.data.schedule_coverage.complete && ov.data.data.schedule_coverage.missing_days > 0 && (
+          <Note tone="warn">{ov.data.data.schedule_coverage.missing_days} day{ov.data.data.schedule_coverage.missing_days === 1 ? "" : "s"} in this period have no schedule loaded yet. Totals cover the loaded days only; the rest fill in automatically.</Note>)}
         <div className={grid}>
           <MetricTile icon={TvIcon} label="Total channels" value={fmt(card(cards, "tv_channels")?.value)} unavailable={!card(cards, "tv_channels")?.available} sub="Discovered in the schedule" />
           <MetricTile icon={MonitorPlayIcon} label="Streaming platforms" value={fmt(card(cards, "platforms")?.value)} unavailable={!card(cards, "platforms")?.available} tone="info" />

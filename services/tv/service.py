@@ -1,4 +1,5 @@
 """Application service tying together client, store, pipeline, caches and metrics."""
+import json
 import logging
 import threading
 import time
@@ -83,6 +84,8 @@ class TVService:
         self.rankings_error: str | None = None
         self._lock = threading.Lock()
         self._last_lazy_attempt: float | None = None
+        self._hydrated: dict[tuple[str, str], tuple[float, bool]] = {}   # (start, end) -> (monotonic time, still had gaps)
+        self._hydrate_lock = threading.Lock()
         self.started_at = utcnow()
 
     # -- ingestion ----------------------------------------------------------------------
@@ -111,6 +114,42 @@ class TVService:
         self._last_lazy_attempt = time.monotonic()
         self.refresh("lazy", "lazy")
 
+    def hydrate_range(self, start: str, end: str) -> dict:
+        """Restore schedule slices other instances already fetched from the shared warehouse archive (read-only).
+
+        A cold serverless instance has an empty SQLite file; the archive is how it recovers history without asking TVmaze
+        for every day again. Failures and empty answers are remembered for a while so a page view never hammers BigQuery.
+        """
+        sink, s = self.pipeline.sink, self.settings
+        if not (s.schedule_archive and sink is not None and hasattr(sink, "read_schedule_slices")):
+            return {"status": "disabled", "restored_slices": 0}
+        missing = [d for d, st in self.store.day_states(start, end, country=s.country).items() if st != "complete"]
+        if not missing:
+            return {"status": "complete", "restored_slices": 0}
+        key = (start, end)
+        seen = self._hydrated.get(key)
+        if seen and time.monotonic() - seen[0] < (60 if seen[1] else 600):
+            return {"status": "skipped", "restored_slices": 0}
+        with self._hydrate_lock:
+            try:
+                slices = sink.read_schedule_slices(missing[0], missing[-1])
+            except Exception as exc:        # recorded; the live TVmaze backfill still runs
+                self._hydrated[key] = (time.monotonic(), True)
+                log(logger, logging.WARNING, "schedule_archive_read_failed", error=type(exc).__name__)
+                return {"status": "failed", "error": type(exc).__name__, "restored_slices": 0}
+            restored = 0
+            for sl in slices:
+                try:
+                    payload = json.loads(sl["payload"] or "{}")
+                    self.store.upsert_programmes(payload.get("programmes") or [])
+                    self.store.upsert_episodes(payload.get("episodes") or [])
+                    self.store.record_coverage(sl["kind"], sl["country"], sl["schedule_date"], "complete", items=int(sl["items"] or 0))
+                    restored += 1
+                except (ValueError, TypeError, KeyError):
+                    log(logger, logging.WARNING, "schedule_archive_slice_invalid", date=sl.get("schedule_date"))
+            self._hydrated[key] = (time.monotonic(), restored == 0)
+        return {"status": "restored" if restored else "empty", "restored_slices": restored}
+
     def ensure_period(self, rng, prev=None, limit: int = 5) -> dict:
         """Backfill never-ingested schedule dates for a reporting period (and its comparison period), a few per request.
 
@@ -127,6 +166,7 @@ class TVService:
             end = min(r.end, horizon)
             if end < r.start:
                 continue
+            self.hydrate_range(r.start.isoformat(), end.isoformat())   # free and shared: before spending TVmaze requests
             res = self.syncer.ensure_range(r.start.isoformat(), end.isoformat(), remaining)
             remaining -= res["fetched_days"]
             results.append({"start": r.start.isoformat(), "end": end.isoformat(), "fetched_days": res["fetched_days"],

@@ -4,6 +4,7 @@ from urllib.parse import urlparse
 
 from services.tv.client import TVmazeClient
 from services.tv.config import Settings
+from services.tv.ratelimit import UpstreamThrottle
 from services.tv.service import TVService
 from services.tv.store import Store
 
@@ -52,6 +53,21 @@ class Transport:
         return status, (rest[0] if rest else {}), raw
 
 
+class VirtualClock:
+    """Sleeping advances time instantly, so back-off and cooldown logic runs without real waiting or busy loops."""
+
+    def __init__(self):
+        self.t = 0.0
+        self.slept: list[float] = []
+
+    def now(self) -> float:
+        return self.t
+
+    def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
+        self.t += seconds
+
+
 def settings(**kw) -> Settings:
     base = {"db_path": ":memory:", "max_retries": 2, "lazy_refresh": False, "rate_limit_per_minute": 1000,
             "admin_api_key": "admin-key", "operator_api_key": "op-key", "cron_secret": "cron-key",
@@ -69,5 +85,7 @@ def make_service(tmp_path, routes=None, **kw) -> tuple[TVService, Transport]:
             "images": [{"id": 5, "type": "poster", "main": True, "resolutions": {"original": {"url": "https://static.tvmaze.com/p.jpg"}}}]}},
         "/search/shows": [{"score": 0.9, "show": SHOW_BBC}]})
     store = Store(st.db_path)
-    client = TVmazeClient(st, transport=transport, sleep=lambda s: None, on_request=store.record_request)
+    clock = VirtualClock()
+    client = TVmazeClient(st, transport=transport, sleep=clock.sleep, on_request=store.record_request,
+                          throttle=UpstreamThrottle(st.upstream_requests_per_10s, 10.0, clock=clock.now, sleep=clock.sleep))
     return TVService(st, store, client, sink=None), transport

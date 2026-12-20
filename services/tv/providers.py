@@ -138,8 +138,19 @@ class ProviderBook:
         d["last_success_at"] = last["finished_at"] if last else None
         d["last_attempt_at"] = runs[0].get("finished_at") or runs[0].get("started_at") if runs else None
         age = _age(d["last_success_at"], now)
+        bounds = svc.store.coverage_bounds()
+        recent = svc.store.recent_requests(20)
+        limited = sum(1 for r in recent if r["status"] == 429 and (_age(r["ts"], now) or 1e9) < 600)
+        d["details"] = {"schedule_days_fetched": bounds["complete"], "first_schedule_day": bounds["first"],
+                        "last_schedule_day": bounds["last"], "failed_slices": bounds["failed"], "rate_limited_recently": limited,
+                        "storage": ("per-instance store restored from the shared warehouse archive"
+                                    if svc.pipeline.sink is not None and hasattr(svc.pipeline.sink, "read_schedule_slices")
+                                    and s.schedule_archive else "this instance only (not shared; history is lost on restart)")}
         if not s.tvmaze_enabled:
             d.update(state="provider_disabled", message="TVmaze is switched off (TVMAZE_ENABLED=false). No UK schedule data will be loaded.")
+        elif limited and (not runs or runs[0]["status"] != "success"):
+            d.update(state="rate_limit_exceeded", message="TVmaze is rate limiting this server. Requests are throttled and retried with back-off; "
+                                                          + (f"the schedule on screen was refreshed {human_age(age)}." if age is not None else "no schedule is loaded yet."))
         elif self.is_syncing("tvmaze") or svc._lock.locked():
             d.update(state="synchronising", message="Fetching the latest schedule from TVmaze.")
         elif not runs:
@@ -205,7 +216,17 @@ class ProviderBook:
                        licence="Commercial BARB licence required for the API; public datasets carry their own terms",
                        attribution="Source: BARB")
         obs = [o for o in svc.ext.observation_sources() if o["classification"] in ("Official audience measurement", "Historical viewing data")]
-        if obs:
+        from . import barb_weekly  # the authorised weekly-summary import is Barb data too
+        weekly = barb_weekly.audience(svc.ext, barb_weekly.resolve_type(svc.ext))
+        if weekly["available"]:
+            imported = weekly["last_updated"]
+            age = _age(imported, now)
+            d["last_success_at"] = imported
+            d["published_at"] = weekly["period"]["end"] if weekly.get("period") else None
+            d["details"] = {"latest_period": d["published_at"], "update_method": "authorised import"}
+            d.update(state="connected", message=f"Barb weekly summary imported {human_age(age)}"
+                                                 + (f" (period ending {d['published_at']})." if d["published_at"] else "."))
+        elif obs:
             newest = max(o["updated_at"] for o in obs if o["updated_at"])
             d["last_success_at"] = newest
             age = _age(newest, now)

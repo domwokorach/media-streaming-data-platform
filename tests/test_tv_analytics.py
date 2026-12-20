@@ -213,16 +213,19 @@ def test_weekly_monday_to_sunday(ctx):
 def test_weekly_week_over_week_change(ctx):
     c, *_ = ctx
     d = c.get("/api/v1/analytics/weekly?start_date=2026-07-06&end_date=2026-07-12").json()["data"]
-    assert d["totals"]["broadcasts"] == 0 and d["totals"]["previous_broadcasts"] == 3
-    assert d["totals"]["change_pct"] == -100.0
+    # Nothing was ever fetched for 6-12 July: that is unknown, not zero, and no comparison is calculated against it.
+    assert d["totals"]["broadcasts"] is None and d["totals"]["previous_broadcasts"] is None
+    assert d["totals"]["change_pct"] is None and d["comparison"]["available"] is False
+    assert all(p["broadcasts"] is None and p["coverage"] == "missing" for p in d["points"])
 
 
 def test_monthly_aggregations_and_heatmap(ctx):
     c, *_ = ctx
     d = c.get("/api/v1/analytics/monthly?start_date=2026-07-01&end_date=2026-07-31").json()["data"]
     assert d["totals"]["broadcasts"] == 3 and len(d["points"]) == 31
-    assert {h["date"]: h["value"] for h in d["heatmap"]} == {"2026-07-01": 2, "2026-07-02": 1}
-    assert sum(w["broadcasts"] for w in d["weekly"]) == 3
+    assert {h["date"]: h["value"] for h in d["heatmap"] if h["value"] is not None} == {"2026-07-01": 2, "2026-07-02": 1}
+    assert len(d["heatmap"]) == 31 and sum(1 for h in d["heatmap"] if h["value"] is None) == 29
+    assert sum(w["broadcasts"] or 0 for w in d["weekly"]) == 3
     assert d["popular_programmes"][0]["name"] == "Mock Drama"
     assert d["market_share"]["audience_available"] is False and "NOT audience share" in d["market_share"]["schedule_share_note"]
 
@@ -230,15 +233,16 @@ def test_monthly_aggregations_and_heatmap(ctx):
 def test_yearly_months_and_yoy(ctx):
     c, svc, _ = ctx
     d = c.get("/api/v1/analytics/yearly?year=2026").json()["data"]
-    assert [m["broadcasts"] for m in d["months"]][6] == 3 and sum(m["broadcasts"] for m in d["months"]) == 3
-    assert d["totals"]["previous_broadcasts"] == 0 and d["totals"]["change_pct"] is None  # no prior-year base: N/A
+    assert [m["broadcasts"] for m in d["months"]][6] == 3 and sum(m["broadcasts"] or 0 for m in d["months"]) == 3
+    assert d["months"][0]["broadcasts"] is None          # January was never fetched: unknown, not 0
+    assert d["totals"]["previous_broadcasts"] is None and d["totals"]["change_pct"] is None  # no prior-year base: N/A
     assert d["seasonal_note"]
 
 
 def test_trends_and_daily(ctx):
     c, *_ = ctx
     t = c.get(f"/api/v1/analytics/trends?{RANGE}&metric=broadcasts").json()["data"]
-    assert t["metric"] == "broadcasts" and sum(p["value"] for p in t["points"]) == 3
+    assert t["metric"] == "broadcasts" and sum(p["value"] or 0 for p in t["points"]) == 3
     assert c.get(f"/api/v1/analytics/daily?{RANGE}").json()["granularity"] == "day"
 
 

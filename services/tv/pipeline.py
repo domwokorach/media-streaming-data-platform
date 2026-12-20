@@ -1,5 +1,6 @@
 """Extract -> validate -> transform -> deduplicate -> load for TVmaze data."""
 import html
+import json
 import logging
 import re
 from datetime import datetime, timedelta, timezone
@@ -164,7 +165,14 @@ class Pipeline:
         episodes: dict[int, dict] = {}
         rejected = duplicates = failures = 0
         errors: list[str] = []
-        for kind, country, date in self._plan(mode, dates):
+        slices: list[dict] = []
+        plan = self._plan(mode, dates)
+        attempted = 0
+        rate_limited = False
+        for kind, country, date in plan:
+            if rate_limited:
+                break           # upstream said slow down and retries are spent: leave the rest unfetched (missing, not failed)
+            attempted += 1
             try:
                 if kind == "tv":
                     items = self.client.schedule(country, date)
@@ -174,9 +182,13 @@ class Pipeline:
             except UpstreamError as exc:
                 failures += 1
                 errors.append(str(exc))
+                rate_limited = getattr(exc, "status", None) == 429
                 self.store.record_coverage(kind, country or "GLOBAL", date, "failed", error=str(exc)[:200])
                 continue
             self.store.record_coverage(kind, country or "GLOBAL", date, "complete", items=len(part["episodes"]))
+            slices.append({"kind": kind, "country": country or "GLOBAL", "schedule_date": date, "items": len(part["episodes"]),
+                           "fetched_at": ingested_at, "payload": json.dumps({"programmes": list(part["programmes"].values()),
+                                                                              "episodes": list(part["episodes"].values())})})
             programmes.update(part["programmes"])
             episodes.update(part["episodes"])
             rejected += part["rejected"]
@@ -184,9 +196,9 @@ class Pipeline:
         refreshed = 0
         if mode not in ("lazy", "backfill") and failures == 0:
             refreshed = self._refresh_updated(programmes, ingested_at)
-        total_calls = len(self._plan(mode, dates))
+        total_calls = attempted
         have_cache = self.store.counts()["tv_programmes"] > 0
-        if failures == total_calls:
+        if failures == total_calls and failures:
             status = "failed"
         elif failures:
             status = "partial"
@@ -197,6 +209,8 @@ class Pipeline:
             self.store.upsert_episodes(list(episodes.values()))
             if self.sink:
                 self._sink(list(programmes.values()), list(episodes.values()), errors)
+        if slices and self.s.archive_writes and hasattr(self.sink, "write_schedule_slices"):
+            self._archive(slices, errors)
         self.store.finish_run(run_id, status, programmes=len(programmes), episodes=len(episodes),
                               rejected=rejected, duplicates=duplicates,
                               error="; ".join(errors[:3]) or None,
@@ -232,6 +246,14 @@ class Pipeline:
             r.pop("_has_channel")
         self.store.upsert_programmes(rows)
         return len(rows)
+
+    def _archive(self, slices: list[dict], errors: list[str]) -> None:
+        """Share fetched slices with every other instance. Failure never fails ingestion; the local store already has the data."""
+        try:
+            self.sink.write_schedule_slices(slices)
+        except Exception as exc:
+            errors.append(f"archive: {type(exc).__name__}")
+            log(logger, logging.ERROR, "schedule_archive_write_failed", error=type(exc).__name__)
 
     def _sink(self, programmes: list[dict], episodes: list[dict], errors: list[str]) -> None:
         try:

@@ -152,6 +152,25 @@ class Store:
         state = "complete" if complete_all else "none" if all(v["complete_days"] == 0 for v in per_kind.values()) else "partial"
         return {"from": date_from, "to": date_to, "days": len(days), "state": state, "kinds": per_kind}
 
+    def day_states(self, date_from: str, date_to: str, kinds=("tv", "streaming"), country: str = "GB") -> dict[str, str]:
+        """Per calendar day: ``complete`` (every schedule kind fetched), ``partial`` (some, or episodes exist without a
+        complete fetch) or ``missing`` (nothing known). A missing day is not a day with zero broadcasts."""
+        with self.conn() as db:
+            cov = db.execute("SELECT kind, schedule_date FROM tv_schedule_coverage WHERE status='complete' "
+                             "AND schedule_date BETWEEN ? AND ? AND country=?", (date_from, date_to, country)).fetchall()
+            have = {r[0] for r in db.execute("SELECT DISTINCT broadcast_date FROM tv_episodes WHERE broadcast_date BETWEEN ? AND ?",
+                                             (date_from, date_to))}
+        done: dict[str, set] = {}
+        for r in cov:
+            done.setdefault(r["schedule_date"], set()).add(r["kind"])
+        start, end = date.fromisoformat(date_from), date.fromisoformat(date_to)
+        out = {}
+        for i in range((end - start).days + 1):
+            d = (start + timedelta(days=i)).isoformat()
+            got = done.get(d, set())
+            out[d] = "complete" if got >= set(kinds) else "partial" if got or d in have else "missing"
+        return out
+
     def coverage_bounds(self) -> dict:
         with self.conn() as db:
             r = db.execute("SELECT MIN(schedule_date) AS first, MAX(schedule_date) AS last, COUNT(*) AS slices, "

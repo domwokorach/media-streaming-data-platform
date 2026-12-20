@@ -9,6 +9,7 @@ Rules enforced here:
   and a matching ONS population (same nation and age band) both exist.
 """
 import hashlib
+import logging
 import time
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
@@ -30,6 +31,8 @@ REAL_AUDIENCE = {CLS_OFFICIAL, CLS_HIST}
 NATIONS = {"england": ("E92000001", "England"), "scotland": ("S92000003", "Scotland"),
            "wales": ("W92000004", "Wales"), "northern-ireland": ("N92000002", "Northern Ireland")}
 UK = ("K02000001", "United Kingdom")
+log = logging.getLogger("tv.analytics")
+NO_SCHEDULE = "No schedule has been fetched for this period yet."
 
 
 @dataclass(frozen=True)
@@ -81,6 +84,62 @@ class Analytics:
         if metric_id in ("tv_channels", "platforms", "programmes", "broadcasts", "freshness", "top_channel", "top_programme"):
             return f"No schedule data for this selection. TVmaze: {prov['tvmaze']['message']}"
         return audience_reason(list(prov.values()))
+
+    # -- schedule coverage and comparison ---------------------------------------------------
+    def states(self, rng: Range) -> dict[str, str]:
+        """Per-day state: complete | partial | missing | pending (a future day TVmaze has not published yet).
+
+        A day that was never fetched is *unknown*, not a day with zero broadcasts, so it never contributes a 0.
+        """
+        raw = self.svc.store.day_states(rng.start.isoformat(), rng.end.isoformat(), country=self.svc.settings.country)
+        today = periods.today_in(self.tz)
+        return {d: ("pending" if st == "missing" and date.fromisoformat(d) > today else st) for d, st in raw.items()}
+
+    @staticmethod
+    def coverage_summary(states: dict[str, str]) -> dict:
+        n = {k: sum(1 for v in states.values() if v == k) for k in ("complete", "partial", "missing", "pending")}
+        return {"days": len(states), "complete_days": n["complete"], "partial_days": n["partial"],
+                "missing_days": n["missing"], "pending_days": n["pending"], "complete": n["complete"] == len(states)}
+
+    def comparison_frame(self, rng: Range, prev: Range) -> dict:
+        """The one like-for-like rule behind every previous-period figure.
+
+        Compare the elapsed part of the period (a month in progress is compared with the same number of days of the previous
+        month) and only when every day on both sides has a complete schedule fetch. Otherwise there is no comparison, never a
+        comparison against zeros or gaps.
+        """
+        today = periods.today_in(self.tz)
+        n = min((min(rng.end, today) - rng.start).days + 1, prev.days)
+        if n <= 0:
+            return {"available": False, "basis": None, "reason": "This period has not started yet.", "days": 0}
+        cur = Range(rng.start, rng.start + timedelta(days=n - 1))
+        pri = Range(prev.start, prev.start + timedelta(days=n - 1))
+        cs, ps = self.states(cur), self.states(pri)
+        gaps_c = sum(1 for v in cs.values() if v != "complete")
+        gaps_p = sum(1 for v in ps.values() if v != "complete")
+        ok = not gaps_c and not gaps_p
+        reason = None
+        if not ok:
+            where = " and ".join(x for x in ((f"{gaps_c} day{'s' if gaps_c != 1 else ''} of this period" if gaps_c else ""),
+                                              (f"{gaps_p} day{'s' if gaps_p != 1 else ''} of the previous period" if gaps_p else "")) if x)
+            reason = f"Schedule history is incomplete for {where}, so no comparison is calculated."
+        return {"available": ok, "basis": "full" if cur == rng and pri == prev else "elapsed", "days": n,
+                "current_range": cur.as_dict(), "previous_range": pri.as_dict(), "reason": reason}
+
+    @staticmethod
+    def window_total(rows: list[dict], r: Range, field: str) -> float:
+        lo, hi = r.start.isoformat(), r.end.isoformat()
+        return sum(x[field] for x in rows if lo <= x["date"] <= hi)
+
+    def fill(self, q: Q, rng: Range, prev: Range) -> dict | None:
+        """Bounded read-through backfill of never-fetched dates (shared archive first, TVmaze second)."""
+        if not (self.svc.settings.tvmaze_enabled and self.svc.settings.lazy_refresh):
+            return None
+        try:
+            return self.svc.ensure_period(rng, prev if q.compare else None)
+        except Exception as exc:   # a backfill problem must never break a read; the response reports the gaps instead
+            log.warning("period_backfill_failed", extra={"error": type(exc).__name__})
+            return None
 
     # -- context --------------------------------------------------------------------------
     def frame(self, q: Q) -> tuple[Range, Range]:
@@ -188,15 +247,16 @@ class Analytics:
 
     # -- overview -----------------------------------------------------------------------------
     def metric(self, id_, label, icon, value, prev, unit, spark, source, cls, updated, note=None,
-               available=True, compare=True) -> dict:
+               available=True, compare=True, basis=None, reason=None) -> dict:
+        """``basis`` is the value the previous-period change is measured against (the like-for-like window); it defaults to ``value``."""
         has = available and value is not None
         return {"id": id_, "label": label, "icon": icon, "available": has, "value": value if has else None,
                 "previous": prev if has and compare else None,
-                "change_pct": pct_change(value, prev) if has and compare else None, "unit": unit,
+                "change_pct": pct_change(value if basis is None else basis, prev) if has and compare else None, "unit": unit,
                 "sparkline": spark if has else [], "source": source, "classification": cls if has else CLS_NA,
                 "updated_at": updated, "tooltip": note or label,
                 "display": "N/A" if not has else None,
-                "reason": None if has else self.reason(id_)}
+                "reason": None if has else (reason or self.reason(id_))}
 
     def operational_cards(self, q: Q, rng: Range) -> list[dict]:
         """UK population (ONS), population reach (only for a matching nation + age band) and platform telemetry."""
@@ -227,7 +287,14 @@ class Analytics:
 
     def overview(self, q: Q) -> dict:
         rng, prev = self.frame(q)
-        t, pt = self.ext.totals(rng), self.ext.totals(prev)
+        self.fill(q, rng, prev)
+        t = self.ext.totals(rng)
+        cmp = self.comparison_frame(rng, prev) if q.compare else None
+        ok = bool(cmp and cmp["available"])
+        # Schedule comparisons use the like-for-like window (see comparison_frame); no window, no previous value.
+        ct = self.ext.totals(Range(date.fromisoformat(cmp["current_range"]["start_date"]), date.fromisoformat(cmp["current_range"]["end_date"]))) if ok else None
+        pt = self.ext.totals(Range(date.fromisoformat(cmp["previous_range"]["start_date"]), date.fromisoformat(cmp["previous_range"]["end_date"]))) if ok else {
+            k: None for k in ("tv_channels", "platforms", "programmes", "broadcasts", "minutes")}
         daily = self.ext.daily_schedule(rng)
         spark_b = [d["broadcasts"] for d in daily]
         fresh = self.svc.sync_info()
@@ -263,16 +330,16 @@ class Analytics:
                         "Highest single daily average audience in the period (a channel-day when no all-TV series is supplied)", peak is not None, c),
             self.metric("tv_channels", "Total television channels", "tv", t["tv_channels"], pt["tv_channels"], "channels",
                         [], "TVmaze", CLS_META, t["updated_at"], "Distinct broadcast networks in the schedule",
-                        t["broadcasts"] > 0, c),
+                        t["broadcasts"] > 0, c, basis=ct and ct["tv_channels"], reason=NO_SCHEDULE),
             self.metric("platforms", "Total streaming platforms", "play_circle", t["platforms"], pt["platforms"],
                         "platforms", [], "TVmaze", CLS_META, t["updated_at"], "Distinct streaming platforms scheduled",
-                        t["broadcasts"] > 0, c),
+                        t["broadcasts"] > 0, c, basis=ct and ct["platforms"], reason=NO_SCHEDULE),
             self.metric("programmes", "Total programmes", "movie", t["programmes"], pt["programmes"], "programmes", [],
                         "TVmaze", CLS_META, t["updated_at"], "Distinct programmes scheduled in the period",
-                        t["broadcasts"] > 0, c),
+                        t["broadcasts"] > 0, c, basis=ct and ct["programmes"], reason=NO_SCHEDULE),
             self.metric("broadcasts", "Scheduled broadcasts", "event", t["broadcasts"], pt["broadcasts"], "broadcasts",
                         spark_b, "TVmaze", CLS_META, t["updated_at"], "Episodes scheduled in the period",
-                        t["broadcasts"] > 0, c),
+                        t["broadcasts"] > 0, c, basis=ct and ct["broadcasts"], reason=NO_SCHEDULE),
             self.metric("market_share", "Audience market share (top channel)", "pie_chart", share, None, "%",
                         [], asrc, cls, upd, f"Share of summed average audience: {top_ch[0] if top_ch else ''}",
                         share is not None, c),
@@ -287,7 +354,9 @@ class Analytics:
                         fresh["age_seconds"] is not None, False),
             *self.operational_cards(q, rng),
         ]
-        extra = {"scheduled_hours": round(t["minutes"] / 60, 1), "previous_scheduled_hours": round(pt["minutes"] / 60, 1),
+        extra = {"scheduled_hours": round(t["minutes"] / 60, 1) if t["broadcasts"] else None,
+                 "previous_scheduled_hours": round(pt["minutes"] / 60, 1) if pt["minutes"] is not None else None,
+                 "comparison": cmp, "schedule_coverage": self.coverage_summary(self.states(rng)),
                  "coverage": self.ext.date_coverage(), "genres": self.ext.genre_counts_range(rng)[:10],
                  "hour_profile": self.ext.hour_profile(rng)}
         return self.envelope(q, rng, prev, {"cards": cards, **extra},
@@ -316,12 +385,29 @@ class Analytics:
 
     # -- time series --------------------------------------------------------------------------
     def series(self, q: Q) -> dict:
-        """Schedule counts and (if any) audience per bucket, with the previous aligned period."""
+        """Schedule counts and (if any) audience per bucket, with the previous aligned period.
+
+        Days with no fetched schedule report ``None`` (unknown) with a ``coverage`` state; only a fetched day with no
+        broadcasts reports 0.
+        """
         rng, prev = self.frame(q)
         gran = q.granularity
+        backfill = self.fill(q, rng, prev)
         sched = self.ext.daily_schedule(rng, kind=None)
         psched = self.ext.daily_schedule(prev)
         keys = periods.buckets(rng, gran)
+        states, pstates = self.states(rng), self.states(prev)
+
+        def bucket_states(st: dict[str, str]) -> dict[str, str]:
+            groups: dict[str, set] = {}
+            for d, v in st.items():
+                groups.setdefault(periods.bucket_key(date.fromisoformat(d), gran), set()).add(v)
+            out = {}
+            for k, vs in groups.items():
+                out[k] = ("complete" if vs == {"complete"} else "pending" if vs == {"pending"} else
+                          "missing" if vs <= {"missing", "pending"} else "partial")
+            return out
+        bstate, pbstate = bucket_states(states), bucket_states(pstates)
 
         def fold(rows):
             out: dict[str, dict] = {}
@@ -336,13 +422,17 @@ class Analytics:
         aud = self.agg(obs, "average_audience", gran)
         hrs = self.agg(obs, "viewing_hours", gran)
         pkeys = periods.buckets(prev, gran)
+        known = ("complete", "partial")
         points = []
         for i, k in enumerate(keys):
             pk = pkeys[i] if i < len(pkeys) else None
-            points.append({"bucket": k, "broadcasts": cur.get(k, {}).get("broadcasts", 0),
-                           "scheduled_hours": round(cur.get(k, {}).get("minutes", 0) / 60, 1),
+            has = bstate.get(k) in known
+            points.append({"bucket": k, "coverage": bstate.get(k, "missing"),
+                           "broadcasts": cur.get(k, {}).get("broadcasts", 0) if has else None,
+                           "scheduled_hours": round(cur.get(k, {}).get("minutes", 0) / 60, 1) if has else None,
                            "average_audience": aud.get(k), "viewing_hours": hrs.get(k),
-                           "previous_bucket": pk, "previous_broadcasts": pri.get(pk, {}).get("broadcasts") if pk else None})
+                           "previous_bucket": pk,
+                           "previous_broadcasts": pri.get(pk, {}).get("broadcasts", 0) if pk and pbstate.get(pk) in known else None})
         by_ch = self.ext.daily_by_channel(rng)
         top = [c["channel"] for c in self.ext.channel_stats(rng)[:6]]
         stacked: dict[str, dict[str, int]] = {n: {} for n in top}
@@ -350,16 +440,26 @@ class Analytics:
             if r["channel"] in stacked:
                 k = periods.bucket_key(date.fromisoformat(r["date"]), gran)
                 stacked[r["channel"]][k] = stacked[r["channel"]].get(k, 0) + r["broadcasts"]
-        total, ptotal = sum(p["broadcasts"] for p in points), sum(v["broadcasts"] for v in pri.values())
-        best = max(points, key=lambda p: p["broadcasts"], default=None)
+        covered = [p for p in points if p["broadcasts"] is not None]
+        total = sum(p["broadcasts"] for p in covered)
+        cmp = self.comparison_frame(rng, prev) if q.compare else None
+        ok = bool(cmp and cmp["available"])
+        cur_cmp = self.window_total(sched, Range(date.fromisoformat(cmp["current_range"]["start_date"]),
+                                                 date.fromisoformat(cmp["current_range"]["end_date"])), "broadcasts") if ok else None
+        prev_cmp = self.window_total(psched, Range(date.fromisoformat(cmp["previous_range"]["start_date"]),
+                                                   date.fromisoformat(cmp["previous_range"]["end_date"])), "broadcasts") if ok else None
+        best = max(covered, key=lambda p: p["broadcasts"], default=None)
         aud_peak = max((p for p in points if p["average_audience"] is not None), key=lambda p: p["average_audience"],
                        default=None)
         data = {"points": points, "stacked_channels": [{"channel": n, "values": [stacked[n].get(k, 0) for k in keys]}
                                                       for n in top], "bucket_keys": keys,
-                "totals": {"broadcasts": total, "previous_broadcasts": ptotal if q.compare else None,
-                          "change_pct": pct_change(total, ptotal) if q.compare else None,
-                          "scheduled_hours": round(sum(p["scheduled_hours"] for p in points), 1),
+                "totals": {"broadcasts": total if covered else None,
+                          "previous_broadcasts": prev_cmp,
+                          "comparison_current_broadcasts": cur_cmp,
+                          "change_pct": pct_change(cur_cmp, prev_cmp) if ok else None,
+                          "scheduled_hours": round(sum(p["scheduled_hours"] for p in covered), 1) if covered else None,
                           "viewing_hours": round(sum(hrs.values()), 1) if hrs else None},
+                "coverage": self.coverage_summary(states), "comparison": cmp, "backfill": backfill,
                 "peak_schedule_bucket": best["bucket"] if best and best["broadcasts"] else None,
                 "peak_audience_bucket": aud_peak["bucket"] if aud_peak else None,
                 "audience_classification": cls,
@@ -370,12 +470,13 @@ class Analytics:
         q = replace(q, granularity="day", preset=q.preset if (q.start or q.explicit) else "this_week")
         res = self.series(q)
         rng = Range(date.fromisoformat(res["range"]["start_date"]), date.fromisoformat(res["range"]["end_date"]))
-        wd = [{"weekday": i, "name": n, "broadcasts": 0, "scheduled_hours": 0.0} for i, n in
+        wd = [{"weekday": i, "name": n, "broadcasts": None, "scheduled_hours": None} for i, n in
               enumerate(["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"])]
         for p in res["data"]["points"]:
             i = date.fromisoformat(p["bucket"]).weekday()
-            wd[i]["broadcasts"] += p["broadcasts"]
-            wd[i]["scheduled_hours"] = round(wd[i]["scheduled_hours"] + p["scheduled_hours"], 1)
+            if p["broadcasts"] is not None:      # unknown days stay unknown rather than counting as zero
+                wd[i]["broadcasts"] = (wd[i]["broadcasts"] or 0) + p["broadcasts"]
+                wd[i]["scheduled_hours"] = round((wd[i]["scheduled_hours"] or 0) + p["scheduled_hours"], 1)
             wd[i]["average_audience"] = p["average_audience"] if p["average_audience"] is not None else wd[i].get("average_audience")
         res["data"]["weekdays"] = wd
         res["data"]["channel_ranking"] = self.ext.channel_stats(rng)[:10]
@@ -387,7 +488,9 @@ class Analytics:
         rng = Range(date.fromisoformat(res["range"]["start_date"]), date.fromisoformat(res["range"]["end_date"]))
         weekly = self.series(replace(q, start=rng.start, end=rng.end, granularity="week"))
         res["data"]["weekly"] = weekly["data"]["points"]
-        res["data"]["heatmap"] = [{"date": d["date"], "value": d["broadcasts"]} for d in self.ext.daily_schedule(rng)]
+        counts = {d["date"]: d["broadcasts"] for d in self.ext.daily_schedule(rng)}
+        res["data"]["heatmap"] = [{"date": d, "value": counts.get(d, 0) if st in ("complete", "partial") else None, "coverage": st}
+                                  for d, st in self.states(rng).items()]
         res["data"]["popular_programmes"] = self.ext.top_programmes(rng, 10)
         share = self.market_share(replace(q, start=rng.start, end=rng.end))
         res["data"]["market_share"] = share["data"]
@@ -401,17 +504,24 @@ class Analytics:
             q = replace(q, preset="this_year")
         res = self.series(replace(q, granularity="month"))
         rng = Range(date.fromisoformat(res["range"]["start_date"]), date.fromisoformat(res["range"]["end_date"]))
-        months = [{"month": m, "name": n, "broadcasts": 0} for m, n in enumerate(
+        months = [{"month": m, "name": n, "broadcasts": None} for m, n in enumerate(
             ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], 1)]
         for p in res["data"]["points"]:
-            months[int(p["bucket"][5:7]) - 1]["broadcasts"] = p["broadcasts"]
-        prior = self.ext.daily_schedule(Range(date(rng.start.year - 1, rng.start.month, 1),
-                                              date(rng.start.year - 1, 12, 31)) if rng.start.month == 1 and rng.end.month == 12
-                                        else Range(rng.start.replace(year=rng.start.year - 1),
-                                                   rng.end.replace(year=rng.end.year - 1, day=min(rng.end.day, 28))))
-        for r in prior:
-            months[int(r["date"][5:7]) - 1]["previous_year_broadcasts"] = months[int(r["date"][5:7]) - 1].get(
-                "previous_year_broadcasts", 0) + r["broadcasts"]
+            months[int(p["bucket"][5:7]) - 1].update(broadcasts=p["broadcasts"], coverage=p["coverage"])
+        prior_rng = (Range(date(rng.start.year - 1, rng.start.month, 1), date(rng.start.year - 1, 12, 31))
+                     if rng.start.month == 1 and rng.end.month == 12
+                     else Range(rng.start.replace(year=rng.start.year - 1), rng.end.replace(year=rng.end.year - 1, day=min(rng.end.day, 28))))
+        prior_states = self.states(prior_rng)
+        month_ok: dict[int, bool] = {}
+        for d, st in prior_states.items():
+            m = int(d[5:7])
+            month_ok[m] = month_ok.get(m, True) and st == "complete"
+        prior_counts: dict[int, int] = {}
+        for r in self.ext.daily_schedule(prior_rng):
+            prior_counts[int(r["date"][5:7])] = prior_counts.get(int(r["date"][5:7]), 0) + r["broadcasts"]
+        for m in months:
+            # A previous-year month is only offered for comparison when every one of its days was fetched.
+            m["previous_year_broadcasts"] = prior_counts.get(m["month"], 0) if month_ok.get(m["month"]) else None
         res["data"]["months"] = months
         res["data"]["channel_ranking"] = self.ext.channel_stats(rng)[:10]
         res["data"]["seasonal_note"] = ("Seasonal patterns need a full year of stored schedule data; use the backfill "
