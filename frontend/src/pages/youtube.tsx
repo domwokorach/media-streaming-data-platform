@@ -12,7 +12,7 @@ import { useApi } from "@/lib/api"
 import { compact, fmt, londonDateTime } from "@/lib/format"
 import type { YouTubeHistory, YtLive, YtLiveChannel } from "@/lib/types"
 
-const FAILED = new Set(["quota_exceeded", "connection_error", "api_error", "api_key_missing", "disabled", "pending", "synchronising", "unverified"])
+const FAILED = new Set(["quota_exceeded", "connection_error", "api_key_rejected", "api_access_restricted", "api_key_missing", "disabled", "pending", "synchronising", "unverified"])
 
 function ChannelCard({ c }: { c: YtLiveChannel }) {
   const s = c.streams[0], next = c.scheduled[0]
@@ -32,7 +32,9 @@ function ChannelCard({ c }: { c: YtLiveChannel }) {
         <div key={st.video_id} className="grid gap-1 text-sm">
           <a className="font-medium break-words underline-offset-2 hover:underline" href={st.url} target="_blank" rel="noreferrer noopener">{st.title}<ExternalLinkIcon className="ml-1 inline size-3" aria-label="opens YouTube" /></a>
           <p className="text-muted-foreground text-xs">
-            {st.viewers_available ? <><span className="text-foreground font-semibold tabular-nums">{fmt(st.viewers)}</span> watching now</> : "Viewer count not public for this stream"}
+            {!st.viewers_available ? "Viewer count not public for this stream"
+              : st.is_current ? <><span className="text-foreground font-semibold tabular-nums">{fmt(st.viewers)}</span> watching now</>
+              : <><span className="text-foreground font-semibold tabular-nums">{fmt(st.viewers)}</span> last known{st.observed_at ? `, observed ${londonDateTime(st.observed_at)}` : ""} (not current)</>}
             {st.started_at ? ` · started ${londonDateTime(st.started_at)}` : ""}
           </p>
         </div>
@@ -41,7 +43,10 @@ function ChannelCard({ c }: { c: YtLiveChannel }) {
       {!s && !next && <p className="text-muted-foreground text-sm">{c.message}</p>}
       {c.stale && c.status !== "stale" && <Note tone="warn">The latest check failed, so this is the last known state and may be out of date.</Note>}
       <div className="mt-auto flex flex-wrap items-center justify-between gap-2">
-        <Freshness at={c.last_checked} label="Last checked" />
+        <div className="grid gap-0.5">
+          <Freshness at={c.last_checked} label="Last checked" />
+          <Freshness at={c.last_successful_check} label="Last successful update" />
+        </div>
         {c.url && <a className="text-muted-foreground text-xs underline-offset-2 hover:underline" href={c.url} target="_blank" rel="noreferrer noopener">Official channel</a>}
       </div>
     </Card>
@@ -62,7 +67,7 @@ export default function YouTube() {
         const worst = l.channels.find((c) => FAILED.has(c.status))
         return (
           <>
-            {failed && worst && <Note tone="warn">{worst.message} Channels whose status could not be checked are not shown as "Not live".</Note>}
+            {failed && worst && <Note tone="warn">{l.diagnostic?.message ?? worst.message}{l.diagnostic?.upstream_status ? ` (YouTube responded ${l.diagnostic.upstream_status}${l.diagnostic.upstream_reason ? `, ${l.diagnostic.upstream_reason}` : ""})` : ""} Channels whose status could not be checked are not shown as "Not live".</Note>}
             <section className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,220px),1fr))] gap-3">
               <MetricTile icon={RadioIcon} label="Active livestreams" value={fmt(streams)} unavailable={!known.length} tone="destructive" sub="Streams live on channels that were checked successfully" />
               <MetricTile icon={EyeIcon} label="Concurrent viewers" value={compact(viewers)} unavailable={viewers == null} tone="info" sub="Platform-reported; not UK TV audience" />

@@ -1,4 +1,4 @@
-import { AlertTriangleIcon, ArrowDownIcon, ArrowUpIcon, CheckCircle2Icon, CircleDashedIcon, ClockIcon, EyeOffIcon, KeyRoundIcon, MinusIcon, RadioIcon, WifiOffIcon, XCircleIcon } from "lucide-react"
+import { AlertTriangleIcon, ArrowDownIcon, ArrowUpIcon, CheckCircle2Icon, CircleDashedIcon, ClockIcon, EyeOffIcon, KeyRoundIcon, MinusIcon, RadioIcon, ShieldAlertIcon, WifiOffIcon, XCircleIcon } from "lucide-react"
 import type { ComponentType } from "react"
 import { Badge } from "@/components/reui/badge"
 import { fmt, londonDateTime } from "@/lib/format"
@@ -14,7 +14,8 @@ const YT: Record<YtStatus, { label: string; variant: Variant; icon: ComponentTyp
   api_key_missing: { label: "API key missing", variant: "warning-light", icon: KeyRoundIcon },
   quota_exceeded: { label: "Quota exceeded", variant: "warning-light", icon: AlertTriangleIcon },
   connection_error: { label: "Connection error", variant: "destructive-light", icon: WifiOffIcon },
-  api_error: { label: "API key rejected", variant: "destructive-light", icon: XCircleIcon },
+  api_key_rejected: { label: "API key rejected", variant: "destructive-light", icon: XCircleIcon },
+  api_access_restricted: { label: "API access restricted", variant: "destructive-light", icon: ShieldAlertIcon },
   unverified: { label: "Channel unverified", variant: "warning-light", icon: AlertTriangleIcon },
   disabled: { label: "Disabled", variant: "outline", icon: CircleDashedIcon },
   pending: { label: "Checking", variant: "outline", icon: CircleDashedIcon },

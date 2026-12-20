@@ -16,7 +16,9 @@ def statuses(svc):
     (dict(has_key=False), "api_key_missing"),
     (dict(last_state=None), "pending"),
     (dict(last_state="rate_limit_exceeded"), "quota_exceeded"),
-    (dict(last_state="authentication_failed"), "api_error"),
+    (dict(last_state="authentication_failed"), "api_key_rejected"),
+    (dict(last_state="api_key_rejected"), "api_key_rejected"),
+    (dict(last_state="api_access_restricted"), "api_access_restricted"),
     (dict(last_state="connection_failed"), "connection_error"),
     (dict(verified=False), "unverified"),
     (dict(last_success_age=10_000), "stale"),
@@ -70,3 +72,30 @@ def test_thumbnail_host_allowlist():
     bad = {"thumbnails": {"medium": {"url": "https://evil.example/x.jpg"}, "default": {"url": "http://i.ytimg.com/x.jpg"}}}
     assert yl.thumbnail_url(ok) == "https://i.ytimg.com/vi/x/mqdefault.jpg"
     assert yl.thumbnail_url(bad) is None
+
+
+@pytest.mark.parametrize("fail,status", [((403, "forbidden", "Permission denied on the service.", "ACCESS_DENIED"), "api_access_restricted"),
+                                         ((400, "badRequest", "API key not valid.", "API_KEY_INVALID"), "api_key_rejected")])
+def test_auth_failures_are_never_not_live_and_expose_the_upstream_reason(tmp_path, fail, status):
+    svc = build(tmp_path, live_two())
+    svc.youtube.poll()
+    svc.youtube.transport = YouTube(fail=fail)
+    svc.youtube.poll(force=True)
+    out = svc.youtube.live()
+    assert {c["status"] for c in out["channels"]} == {status}
+    assert out["diagnostic"]["upstream_status"] == fail[0] and out["diagnostic"]["upstream_reason"] == fail[3]
+    assert KEY not in str(out)
+
+
+def test_failed_poll_keeps_last_known_viewers_with_their_observation_time(tmp_path):
+    svc = build(tmp_path, live_two())
+    svc.youtube.poll()
+    fresh = next(c for c in svc.youtube.live()["channels"] if c["key"] == "bbc-news")
+    st = fresh["streams"][0]
+    assert st["is_current"] and st["observed_at"] and st["viewers"] is not None
+    svc.youtube.transport = YouTube(fail=(403, "forbidden", "x", "ACCESS_DENIED"))
+    svc.youtube.poll(force=True)
+    bbc = next(c for c in svc.youtube.live()["channels"] if c["key"] == "bbc-news")
+    assert bbc["streams"][0]["viewers"] == st["viewers"] and bbc["streams"][0]["observed_at"] == st["observed_at"]
+    assert not bbc["streams"][0]["is_current"] and bbc["stale"] and "not current" in bbc["message"]
+    assert bbc["last_successful_check"] == fresh["last_successful_check"] and bbc["last_checked"] >= bbc["last_successful_check"]
