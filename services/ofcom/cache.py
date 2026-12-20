@@ -6,16 +6,15 @@ Large source files are never downloaded to answer a request. A cached record is 
 import json
 import logging
 import os
-import re
 import tempfile
 import threading
 from pathlib import Path
 
+from .datasets import BY_ID
 from .s3 import OfcomSourceError, S3Source
 
 log = logging.getLogger("ofcom.cache")
 SCHEMA_VERSION = 1
-_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")      # registry ids only: never a path fragment
 
 
 class AnalyticsCache:
@@ -26,18 +25,20 @@ class AnalyticsCache:
         self._mem: dict[str, dict] = {}
         self._lock = threading.Lock()
 
+    @staticmethod
+    def _name(dataset_id: str) -> str:
+        """The cache file / object name for a dataset. It is the registry's own constant, looked up by id: a caller-supplied string is never
+        used to build a path or key, so an unknown id (including '../x') cannot reach the filesystem or S3."""
+        spec = BY_ID.get(dataset_id)
+        if spec is None:
+            raise ValueError("unknown dataset id")
+        return f"{spec.id}.json"
+
     def _path(self, dataset_id: str) -> Path:
-        """Cache file for a dataset id. The id is validated here as well as at the API, so no caller can reach outside the cache directory."""
-        if not _ID.fullmatch(dataset_id):
-            raise ValueError("invalid dataset id")
-        base = self.dir.resolve()
-        path = (base / f"{dataset_id}.json").resolve()
-        if path.parent != base:
-            raise ValueError("invalid dataset id")
-        return path
+        return self.dir / self._name(dataset_id)
 
     def get(self, dataset_id: str) -> dict | None:
-        if not _ID.fullmatch(dataset_id):
+        if dataset_id not in BY_ID:
             return None
         with self._lock:
             hit = self._mem.get(dataset_id)
@@ -57,7 +58,7 @@ class AnalyticsCache:
         self._write_disk(dataset_id, payload)
         if self.s3 and self.prefix:
             try:
-                self.s3.put_json_bytes(f"{self.prefix}{dataset_id}.json", payload)
+                self.s3.put_json_bytes(f"{self.prefix}{self._name(dataset_id)}", payload)
             except OfcomSourceError as exc:        # the shared tier is an optimisation: never fail an ingestion because of it
                 log.warning("processed_cache_write_failed", extra={"dataset": dataset_id, "code": exc.code})
 
@@ -95,7 +96,7 @@ class AnalyticsCache:
         if not (self.s3 and self.prefix):
             return None
         try:
-            raw = self.s3.get_json_bytes(f"{self.prefix}{dataset_id}.json")
+            raw = self.s3.get_json_bytes(f"{self.prefix}{self._name(dataset_id)}")
             record = json.loads(raw) if raw else None
         except (OfcomSourceError, ValueError):
             return None
