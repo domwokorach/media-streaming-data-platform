@@ -118,6 +118,7 @@ def test_manual_barb_import_workflow_is_dispatch_only_validates_dates_and_never_
     on = wf.get("on", wf.get(True))
     assert list(on) == ["workflow_dispatch"] and on["workflow_dispatch"]["inputs"]["period_start"]["required"] is True
     assert wf["permissions"] == {"contents": "read"}
-    assert "${{ inputs." not in "\n".join(l for l in text.splitlines() if l.strip().startswith(("run:", "curl", "code=")))   # inputs only via env, never inlined in shell
+    uses = [ln for ln in text.splitlines() if "${{ inputs." in ln and not ln.lstrip().startswith("#")]
+    assert uses and all(re.fullmatch(r"\s+[A-Z_]+: \$\{\{ inputs\.\w+ \}\}", ln) for ln in uses)     # only ever passed through env, never inlined in shell
     assert "echo \"$OPERATOR_API_KEY" not in text and "set -x" not in text
     assert "barb/import?period_start=" in text and "Monday" in text

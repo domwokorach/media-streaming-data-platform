@@ -72,7 +72,7 @@ class HttpScheduleArchive:
         from urllib.error import HTTPError
         from urllib.request import urlopen
         try:
-            with urlopen(req, timeout=timeout) as r:     # noqa: S310 - https enforced in __init__
+            with urlopen(req, timeout=timeout) as r:     # noqa: S310  # nosec B310 - https enforced in __init__
                 return json.loads(r.read())
         except HTTPError as exc:       # the status and a short body say why (401 key, 413 size, 422 shape); never the request or its key
             raise ArchiveError(f"archive {req.get_method()} -> HTTP {exc.code}: {(exc.read() or b'')[:160].decode('utf-8', 'replace')}") from None
