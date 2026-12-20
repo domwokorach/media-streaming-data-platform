@@ -11,7 +11,7 @@ Parameters:
     Description: ECR image URI (with tag or digest) built from Dockerfile.lambda for linux/amd64. Empty creates only the ECR repository.
   MemorySize:
     Type: Number
-    Default: 512
+    Default: 1769     # one full vCPU. At 512 MB a cold instance needed 49 s to aggregate the 73 MB CSV; with 1769 MB and the shared S3 cache a new instance serves Ofcom in ~4 s
   OperatorApiKey:
     Type: String
     NoEcho: true

@@ -90,3 +90,18 @@ def test_boundary_caps_the_lambda_role_to_the_bucket_and_its_log_group_and_the_t
     b = IDENTITIES[IDENTITIES.index("LambdaBoundary:"):IDENTITIES.index("ReadOnlyPermissionSet:")]
     assert "s3:*" not in b and "iam:" not in b and "${DataBucket}" in b and "log-group:/aws/lambda/media-platform-api" in b
     assert "PermissionsBoundary: !If [HasBoundary, !Ref PermissionsBoundaryArn" in TEMPLATE
+
+
+def test_vercel_proxies_only_the_s3_backed_routes_to_the_lambda_backend():
+    """Production Vercel keeps serving TVmaze, YouTube, ONS and Barb itself; only the two S3 route families go to Lambda (which has no BigQuery/YouTube settings)."""
+    import json
+    from urllib.parse import urlparse
+
+    cfg = json.loads((ROOT / "vercel.json").read_text())
+    sources = sorted(r["source"] for r in cfg["rewrites"])
+    assert sources == ["/api/v1/ingestion/s3/:path*", "/api/v1/ofcom/:path*"]
+    for r in cfg["rewrites"]:
+        u = urlparse(r["destination"])
+        assert u.scheme == "https" and u.hostname.endswith(".lambda-url.eu-west-2.on.aws") and u.path.startswith(r["source"].split(":path")[0])
+    assert len({urlparse(r["destination"]).hostname for r in cfg["rewrites"]}) == 1
+    assert any(c["path"] == "/api/v1/ingestion/cron" for c in cfg["crons"])          # the existing cron is untouched
