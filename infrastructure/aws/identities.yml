@@ -44,6 +44,7 @@ Resources:
             Resource:
               - !Sub arn:${AWS::Partition}:s3:::${DataBucket}/processed/ofcom/*
               - !Sub arn:${AWS::Partition}:s3:::${DataBucket}/barb/processed/*
+              - !Sub arn:${AWS::Partition}:s3:::${DataBucket}/tv/schedule/*     # fetched TVmaze schedule days (services/tv/archive.py)
 
   ReadOnlyPermissionSet:
     Type: AWS::SSO::PermissionSet
