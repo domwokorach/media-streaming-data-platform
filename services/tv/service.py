@@ -137,7 +137,7 @@ class TVService:
                 slices = sink.read_schedule_slices(missing[0], missing[-1])
             except Exception as exc:        # recorded; the live TVmaze backfill still runs
                 self._hydrated[key] = (time.monotonic(), True)
-                log(logger, logging.WARNING, "schedule_archive_read_failed", error=type(exc).__name__)
+                log(logger, logging.WARNING, "schedule_archive_read_failed", error=type(exc).__name__, detail=str(exc)[:200])
                 return {"status": "failed", "error": type(exc).__name__, "restored_slices": 0}
             restored = 0
             for sl in slices:

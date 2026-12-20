@@ -253,7 +253,7 @@ class Pipeline:
             self.archive.write_schedule_slices(slices)
         except Exception as exc:
             errors.append(f"archive: {type(exc).__name__}")
-            log(logger, logging.ERROR, "schedule_archive_write_failed", error=type(exc).__name__)
+            log(logger, logging.ERROR, "schedule_archive_write_failed", error=type(exc).__name__, detail=str(exc)[:200])
 
     def _sink(self, programmes: list[dict], episodes: list[dict], errors: list[str]) -> None:
         try:

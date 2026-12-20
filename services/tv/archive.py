@@ -48,6 +48,10 @@ class S3ScheduleArchive:
         return out
 
 
+class ArchiveError(Exception):
+    pass
+
+
 class HttpScheduleArchive:
     """Archive reached through the backend that holds the S3 role (the Lambda Function URL), authenticated with a dedicated archive key.
 
@@ -65,9 +69,13 @@ class HttpScheduleArchive:
 
     @staticmethod
     def _urlopen(req, timeout):
+        from urllib.error import HTTPError
         from urllib.request import urlopen
-        with urlopen(req, timeout=timeout) as r:     # noqa: S310 - https enforced in __init__
-            return json.loads(r.read())
+        try:
+            with urlopen(req, timeout=timeout) as r:     # noqa: S310 - https enforced in __init__
+                return json.loads(r.read())
+        except HTTPError as exc:       # the status and a short body say why (401 key, 413 size, 422 shape); never the request or its key
+            raise ArchiveError(f"archive {req.get_method()} -> HTTP {exc.code}: {(exc.read() or b'')[:160].decode('utf-8', 'replace')}") from None
 
     def _call(self, path: str, body: dict | None = None) -> dict:
         from urllib.request import Request
