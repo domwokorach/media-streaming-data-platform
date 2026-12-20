@@ -40,6 +40,15 @@
   --color-border: var(--border);
   --color-input: var(--border);
   --color-ring: var(--focus);
+  /* shadcn Sidebar tokens: mapped onto the existing design tokens so hover, active and focus states exist in light and dark */
+  --color-sidebar: var(--background);
+  --color-sidebar-foreground: var(--text);
+  --color-sidebar-accent: var(--hover);
+  --color-sidebar-accent-foreground: var(--text);
+  --color-sidebar-primary: var(--primary);
+  --color-sidebar-primary-foreground: var(--on-primary);
+  --color-sidebar-border: var(--border);
+  --color-sidebar-ring: var(--focus);
   --color-chart-1: var(--c1);
   --color-chart-2: var(--c2);
   --color-chart-3: var(--c3);
