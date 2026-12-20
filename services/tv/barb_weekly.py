@@ -53,7 +53,7 @@ def family_of(channel: str) -> str | None:
 
 def _number(raw: str) -> float | None:
     """Parse '1,234', '12.5%', ' 3 ' ; blanks and 'n/a', '-', '*' stay None (never zero)."""
-    t = (raw or "").strip().replace(",", "").replace("%", "")
+    t = (raw or "").strip().lstrip("=").strip().strip('"').strip().replace(",", "").replace("%", "")   # Excel text form ="1,234"
     if t in ("", "-", "--", "*", "n/a", "na", "N/A", "NA"):
         return None
     try:
@@ -61,6 +61,19 @@ def _number(raw: str) -> float | None:
     except ValueError:
         return None
     return v if v >= 0 else None
+
+
+def _minutes(raw: str) -> float | None:
+    """Average daily minutes: Barb exports MM:SS (often written ="38:56"); plain numbers are taken as minutes."""
+    t = (raw or "").strip().lstrip("=").strip().strip('"').strip()
+    if ":" in t:
+        m, _, sec = t.partition(":")
+        try:
+            mi, se = int(m), int(sec)
+        except ValueError:
+            return None
+        return mi + se / 60 if mi >= 0 and 0 <= se < 60 else None
+    return _number(t)
 
 
 def parse_csv(text: str, *, reach_unit: str, universe_size: int | None) -> dict[str, list[dict]]:
@@ -71,10 +84,13 @@ def parse_csv(text: str, *, reach_unit: str, universe_size: int | None) -> dict[
         raise BarbImportError("The CSV has no data rows.")
     if len(rows) > MAX_ROWS:
         raise BarbImportError(f"The CSV has more than {MAX_ROWS} rows.")
-    header = [h.strip().lower() for h in rows[0]]
-    chan_idx = next((i for i, h in enumerate(header) if "channel" in h), None)
-    if chan_idx is None:
+    # Barb exports put title / universe lines above the header; the header is the first row with a 'Channel' cell.
+    head = next((n for n, r in enumerate(rows) if any("channel" in c.strip().lower() for c in r)), None)
+    if head is None:
         raise BarbImportError("No 'Channel' column found.")
+    header = [h.strip().lower() for h in rows[head]]
+    chan_idx = next(i for i, h in enumerate(header) if "channel" in h)
+    rows = rows[head:]
     cols: dict[str, dict[str, int]] = {"week": {}, "four_week": {}}
     four = False
     for i, h in enumerate(header):
@@ -86,18 +102,20 @@ def parse_csv(text: str, *, reach_unit: str, universe_size: int | None) -> dict[
         for key, pat in (("reach", r"reach"), ("share", r"share"), ("minutes", r"minute")):
             if re.search(pat, h) and key not in group:
                 group[key] = i
+                if key == "reach" and i + 1 < len(header) and not header[i + 1] and i + 1 != chan_idx:
+                    group["reach_pct"] = i + 1          # unlabelled column beside reach holds the published % (units row: '%')
                 break
     if not any(cols[g] for g in cols):
         raise BarbImportError("No Reach, Share or Average Daily Minutes columns found.")
     out: dict[str, list[dict]] = {"week": [], "four_week": []}
     for r in rows[1:]:
         channel = r[chan_idx].strip().rstrip("*").strip() if chan_idx < len(r) else ""
-        if not channel:
+        if not channel or channel.lower() == "reporting universe":      # universe row is context, not a channel
             continue
         for ptype, group in cols.items():
             if not group:
                 continue
-            get = lambda k: _number(r[group[k]]) if k in group and group[k] < len(r) else None  # noqa: E731
+            get = lambda k: (_minutes if k == "minutes" else _number)(r[group[k]]) if k in group and group[k] < len(r) else None  # noqa: E731
             reach = get("reach")
             thousands = pct = None
             if reach is not None:
@@ -109,6 +127,8 @@ def parse_csv(text: str, *, reach_unit: str, universe_size: int | None) -> dict[
                     pct = reach
                 if thousands is not None and universe_size:
                     pct = round(thousands * 1000 / universe_size * 100, 2)      # derived only from the supplied universe
+                if reach_unit != "percent" and get("reach_pct") is not None:
+                    pct = get("reach_pct")                                      # the published figure wins over a derived one
             rec = {"channel": channel, "reach_thousands": thousands, "reach_pct": pct, "share_pct": get("share"),
                    "avg_daily_minutes": get("minutes")}
             if any(rec[k] is not None for k in ("reach_thousands", "reach_pct", "share_pct", "avg_daily_minutes")):

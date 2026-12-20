@@ -206,3 +206,15 @@ def test_sources_status_and_youtube_routes(tmp_path):
     y = c.get("/api/youtube/live").json()
     assert {ch["status"] for ch in y["channels"]} <= {"disabled", "api_key_missing"}
     assert c.get("/healthz").json() == {"status": "ok"}
+
+
+def test_parse_real_export_layout():
+    """Title rows above the header, a units row, an unlabelled % column, MM:SS minutes written as ="38:56" (fixture values)."""
+    text = ('"","Total Four Screen Viewing (As Viewed)","", , ,\n"", , ,"Universe: UK TV & Broadband Households",\n'
+            '"Channel","Four Week Reach","","Four Week Share","Average Daily Minutes",\n"   ","000s","%","%","MM:SS",\n'
+            '"Reporting Universe","60,000","","",=""\n"Chan A","30,000","50.00","10.50",="01:30"\n"Chan B","0","0.00","-",="-"\n')
+    out = barb_weekly.parse_csv(text, reach_unit="thousands", universe_size=60_000_000)
+    assert out["week"] == []
+    a, b = out["four_week"]
+    assert a == {"channel": "Chan A", "reach_thousands": 30000, "reach_pct": 50.0, "share_pct": 10.5, "avg_daily_minutes": 1.5}
+    assert b["share_pct"] is None and b["avg_daily_minutes"] is None and b["reach_thousands"] == 0
