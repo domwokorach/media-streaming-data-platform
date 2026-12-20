@@ -56,6 +56,17 @@ The FastAPI backend also runs on AWS Lambda as a container image (`Dockerfile.la
 
 Limits: Lambda's filesystem is read-only except `/tmp`, so SQLite is a per-instance cache (`TV_LAZY_REFRESH=true`); cold starts add about 1 to 3 seconds. Secrets are stack parameters stored as Lambda environment variables (encrypted at rest, hidden by `NoEcho`); move them to SSM or Secrets Manager before treating this as production.
 
+### Shared schedule archive (S3)
+
+Serverless instances start with an empty SQLite file, so fetched TVmaze days are shared through S3 (one object per kind, country and date under `tv/schedule/`). A cold instance restores them before it spends any TVmaze requests; days nobody has fetched stay `missing` and are never shown as zero.
+
+- **Vercel has no AWS credentials.** It reaches the archive through the Lambda routes `GET`/`POST /api/v1/ingestion/s3/schedule`. Set `SCHEDULE_ARCHIVE_URL` (the Lambda Function URL) and a sensitive `SCHEDULE_ARCHIVE_KEY` in Vercel, and pass the same value as the `ScheduleArchiveKey` stack parameter. The key opens only these routes; it is not an operator key.
+- **Lambda** has `SCHEDULE_ARCHIVE_S3_BUCKET` and may `s3:PutObject` on `tv/schedule/*`. The permissions boundary (`media-platform-lambda-boundary`, `identities.yml`) must allow the same prefix, so changing it needs an administrator session; the deployer role cannot.
+- **Writes** are on by default only on deployed hosts. Local development reads the archive (set `SCHEDULE_ARCHIVE_S3_BUCKET` with the read-only `media-platform` profile) and never writes unless `SCHEDULE_ARCHIVE_WRITES=true`.
+- **Do not set `SQLITE_PATH` on Vercel or Lambda** to a path outside `/tmp`: the filesystem is read-only and the setting is ignored with a warning.
+- **Local frontend against production data:** `PROD_API_ORIGIN=https://<production host> pnpm dev` in `frontend/` proxies `/api` read-only (GET only; cookies and credentials are stripped).
+- **Checking convergence:** `/api/v1/analytics/{weekly,monthly,yearly}` return `coverage` (`complete_days`, `missing_days`, `pending_days`); a period converges once `complete` is true. Period-over-period change appears only when both sides are complete.
+
 ## Docker
 
 ```bash
