@@ -14,7 +14,7 @@ from services.ofcom import api as ofcom_api
 from services.ofcom import barb_api
 from services.ofcom.barb_s3 import BarbS3
 
-from . import audience, audience_api, platform, public_audience, tvmaze_api
+from . import archive_api, audience, audience_api, platform, public_audience, tvmaze_api
 from . import brands as brand_registry
 from . import service as service_mod
 from .analytics import NATIONS, Q
@@ -56,6 +56,7 @@ router.include_router(public_audience.router, dependencies=[Depends(_read)])
 router.include_router(tvmaze_api.router, dependencies=[Depends(_read)])
 router.include_router(ofcom_api.router, dependencies=[Depends(_read)])
 router.include_router(barb_api.router, dependencies=[Depends(_read)])
+router.include_router(archive_api.router)
 
 
 # -- health ---------------------------------------------------------------------------------

@@ -48,7 +48,56 @@ class S3ScheduleArchive:
         return out
 
 
+class HttpScheduleArchive:
+    """Archive reached through the backend that holds the S3 role (the Lambda Function URL), authenticated with the operator key.
+
+    Vercel has no AWS credentials by design; this keeps it that way. Reads and writes are chunked to stay inside the 4.5 MB
+    request/response limit of serverless functions.
+    """
+    READ_DAYS = 7
+    WRITE_SLICES = 12
+
+    def __init__(self, origin: str, api_key: str, opener=None, timeout: float = 25):
+        if not origin.startswith("https://") or not api_key:
+            raise ValueError("SCHEDULE_ARCHIVE_URL must be https and an operator key must be set")
+        self.origin, self.api_key, self.timeout = origin.rstrip("/"), api_key, timeout
+        self._open = opener or self._urlopen
+
+    @staticmethod
+    def _urlopen(req, timeout):
+        from urllib.request import urlopen
+        with urlopen(req, timeout=timeout) as r:     # noqa: S310 - https enforced in __init__
+            return json.loads(r.read())
+
+    def _call(self, path: str, body: dict | None = None) -> dict:
+        from urllib.request import Request
+        req = Request(f"{self.origin}/api/v1/ingestion/s3/schedule{path}", method="POST" if body is not None else "GET",
+                      data=json.dumps(body).encode() if body is not None else None,
+                      headers={"X-API-Key": self.api_key, "Content-Type": "application/json", "Accept": "application/json"})
+        return self._open(req, self.timeout)
+
+    def write_schedule_slices(self, slices: list[dict]) -> int:
+        for i in range(0, len(slices), self.WRITE_SLICES):
+            self._call("", {"slices": slices[i:i + self.WRITE_SLICES]})
+        return len(slices)
+
+    def read_schedule_slices(self, date_from: str, date_to: str) -> list[dict]:
+        from datetime import date, timedelta
+        start, end, out = date.fromisoformat(date_from), date.fromisoformat(date_to), []
+        while start <= end:
+            stop = min(start + timedelta(days=self.READ_DAYS - 1), end)
+            out += self._call(f"?date_from={start.isoformat()}&date_to={stop.isoformat()}")["slices"]
+            start = stop + timedelta(days=1)
+        return out
+
+
 def build_archive(settings):
+    try:
+        if settings.schedule_archive_url:
+            return HttpScheduleArchive(settings.schedule_archive_url, settings.operator_api_key)
+    except Exception as exc:
+        log.warning("schedule_archive_unavailable", extra={"error": type(exc).__name__})
+        return None
     if not settings.schedule_archive_bucket:
         return None
     try:
