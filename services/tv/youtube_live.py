@@ -420,14 +420,28 @@ class YouTubeLive:
         self.ext.store.set_meta("youtube_pruned_on", now.date().isoformat())
 
     # -- lazy polling (serverless) --------------------------------------------------------------
-    def ensure_polled(self) -> None:
-        """Poll on read when no background thread is running (Vercel). Rate-limited to one poll per interval."""
+    def ensure_polled(self, wait: float = 30) -> None:
+        """Poll on read when no background thread is running (Vercel). Rate-limited to one poll per interval.
+
+        A request that arrives while another request's poll is running waits for it (bounded) instead of reading the
+        half-empty state of a cold instance and showing "Polling for the first time".
+        """
         s = self.settings
         if not (s.youtube_enabled and s.youtube_api_key) or s.youtube_poll_background:
             return
+        if self._lock.locked():
+            if self._lock.acquire(timeout=wait):
+                self._lock.release()
+            return
         if time.monotonic() - self._last_attempt < s.youtube_poll_seconds and self._last_attempt:
             return
-        self.poll()
+        if self.poll().get("status") == "already_running" and self._lock.acquire(timeout=wait):
+            self._lock.release()
+
+    def is_settled(self) -> bool:
+        """True once the latest poll produced a definite, successful result: safe for a shared cache to keep."""
+        row = self.book.row(self.pid)
+        return bool(row and row["state"] in OK_STATES and not self.book.is_syncing(self.pid))
 
     # -- reads ---------------------------------------------------------------------------------
     def live(self) -> dict:

@@ -1,3 +1,4 @@
+import { useEffect } from "react"
 import { EyeIcon, ExternalLinkIcon, RadioIcon, TimerIcon, ZapIcon } from "lucide-react"
 import { BarTrend, TrendChart } from "@/components/charts"
 import { BrandMark } from "@/components/brand"
@@ -56,6 +57,14 @@ function ChannelCard({ c }: { c: YtLiveChannel }) {
 export default function YouTube() {
   const live = useApi<YtLive>("/api/youtube/live")
   const hist = useApi<YouTubeHistory>("/analytics/youtube/history")
+  // A cold serverless instance may still be on its first poll: re-check every 4 s until every channel has a definite status.
+  const checking = live.data?.channels.some((c) => c.status === "pending" || c.status === "synchronising") ?? false
+  const { reload } = live
+  useEffect(() => {
+    if (!checking) return
+    const t = window.setTimeout(reload, 4000)
+    return () => window.clearTimeout(t)
+  }, [checking, live.data, reload])
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
       <PageHead title="YouTube Live" description="Live status and concurrent viewers of official UK news channels on YouTube. Platform-reported, global viewers of individual streams: never UK television audience." />

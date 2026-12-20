@@ -99,3 +99,39 @@ def test_failed_poll_keeps_last_known_viewers_with_their_observation_time(tmp_pa
     assert bbc["streams"][0]["viewers"] == st["viewers"] and bbc["streams"][0]["observed_at"] == st["observed_at"]
     assert not bbc["streams"][0]["is_current"] and bbc["stale"] and "not current" in bbc["message"]
     assert bbc["last_successful_check"] == fresh["last_successful_check"] and bbc["last_checked"] >= bbc["last_successful_check"]
+
+
+def test_concurrent_read_waits_for_the_running_poll_instead_of_showing_checking(tmp_path):
+    """Cold serverless instance: request B arrives while request A's first poll is running. B must see A's result."""
+    import threading
+    gate, started = threading.Event(), threading.Event()
+    inner = live_two()
+
+    def slow(url, timeout):
+        started.set()
+        gate.wait(5)
+        return inner(url, timeout)
+
+    svc = build(tmp_path, slow)
+    a = threading.Thread(target=svc.youtube.ensure_polled)
+    a.start()
+    assert started.wait(5)
+    threading.Timer(0.3, gate.set).start()
+    svc.youtube.ensure_polled(wait=5)                       # B: blocks until A finishes
+    a.join(5)
+    assert {c["status"] for c in svc.youtube.live()["channels"]} == {"live", "not_live"}
+
+
+def test_unsettled_and_failed_states_are_not_edge_cacheable(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from services.ingestion.main import create_app
+    svc = build(tmp_path, YouTube(), dashboard_public=True)
+    c = TestClient(create_app(object(), svc))
+    svc.youtube.transport = YouTube(fail=(403, "forbidden", "x", "ACCESS_DENIED"))
+    r = c.get("/api/youtube/live")
+    assert r.headers["cache-control"] == "no-store" and {x["status"] for x in r.json()["channels"]} == {"api_access_restricted"}
+    svc.youtube.transport = live_two()
+    svc.youtube._last_attempt = 0
+    r = c.get("/api/youtube/live")
+    assert r.headers["cache-control"].startswith("public") and r.json()["diagnostic"]["state"] == "connected"
