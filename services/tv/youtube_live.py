@@ -44,6 +44,63 @@ NOTE = ("Platform-reported concurrent viewers of individual YouTube livestreams.
         "and not comparable with BARB figures.")
 
 
+THUMB_HOSTS = ("i.ytimg.com", "i9.ytimg.com")
+OK_STATES = ("connected", "no_active_livestream")           # provider states that mean the last poll succeeded
+# Provider state after a failed poll -> the status shown on each channel card. A failed poll is never shown as "not_live".
+FAILURE_STATUS = {"rate_limit_exceeded": "quota_exceeded", "authentication_failed": "api_error", "connection_failed": "connection_error"}
+
+
+def _legacy_state(status: str) -> str:
+    """Pre-existing `state` values, kept so older clients keep working. New clients should read `status`."""
+    return {"live": "connected", "viewers_unavailable": "connected", "not_live": "no_active_livestream", "scheduled": "no_active_livestream",
+            "api_key_missing": "api_key_required", "disabled": "provider_disabled", "quota_exceeded": "rate_limit_exceeded",
+            "api_error": "authentication_failed", "connection_error": "connection_failed", "stale": "connection_failed",
+            "unverified": "connection_failed", "pending": "connecting", "synchronising": "synchronising"}[status]
+
+
+def thumbnail_url(snippet: dict) -> str | None:
+    """Best available thumbnail, accepted only from YouTube's image hosts (the page CSP allows nothing else)."""
+    thumbs = snippet.get("thumbnails") or {}
+    for size in ("medium", "high", "standard", "default"):
+        url = (thumbs.get(size) or {}).get("url")
+        if isinstance(url, str) and url.startswith("https://") and url.split("/")[2] in THUMB_HOSTS:
+            return url
+    return None
+
+
+def view_count(item: dict) -> int | None:
+    vc = (item.get("statistics") or {}).get("viewCount")
+    return int(vc) if isinstance(vc, str) and vc.isdigit() else None
+
+
+def age_seconds(ts: str | None, now: datetime) -> float | None:
+    if not ts:
+        return None
+    return (now - datetime.fromisoformat(ts.replace("Z", "+00:00"))).total_seconds()
+
+
+def channel_status(*, enabled: bool, has_key: bool, verified: bool, last_state: str | None, last_success_age: float | None,
+                   stale_after: float, live_viewers: list[int | None], upcoming: int) -> str:
+    """One explicit status per channel. 'not_live' is only returned when the latest poll succeeded and is fresh."""
+    if not enabled:
+        return "disabled"
+    if not has_key:
+        return "api_key_missing"
+    if last_state is None:
+        return "pending"
+    if last_state in FAILURE_STATUS:
+        return FAILURE_STATUS[last_state]
+    if last_state not in OK_STATES:
+        return "pending"
+    if not verified:
+        return "unverified"
+    if last_success_age is None or last_success_age > stale_after:
+        return "stale"
+    if live_viewers:
+        return "viewers_unavailable" if all(v is None for v in live_viewers) else "live"
+    return "scheduled" if upcoming else "not_live"
+
+
 class YouTubeError(Exception):
     """kind: auth | rate | connection | notfound | bad. Messages never contain the URL or the API key."""
 
@@ -281,7 +338,7 @@ class YouTubeLive:
         seen: set[str] = set()
         for i in range(0, len(ids), 50):
             batch = ids[i:i + 50]
-            data = client.get("videos", part="snippet,liveStreamingDetails", id=",".join(batch))
+            data = client.get("videos", part="snippet,liveStreamingDetails,statistics", id=",".join(batch))
             for it in data.get("items", []):
                 vid, sn = it["id"], it.get("snippet", {})
                 seen.add(vid)
@@ -295,22 +352,24 @@ class YouTubeLive:
                     viewers = int(cv) if isinstance(cv, str) and cv.isdigit() else None
                     live.setdefault(key, []).append({"video_id": vid, "title": sn.get("title", "")[:200], "viewers": viewers,
                                                      "started_at": det.get("actualStartTime")})
-                    self._upsert_stream(vid, key, sn.get("title"), "live", viewers, det.get("actualStartTime"), None, stamp)
+                    self._upsert_stream(vid, key, sn.get("title"), "live", viewers, det.get("actualStartTime"), None, stamp,
+                                        thumbnail_url(sn), view_count(it))
                 elif state == "upcoming" and sum(1 for v, k in by_video_channel.items() if k == key) < MAX_TRACKED_PER_CHANNEL:
-                    self._upsert_stream(vid, key, sn.get("title"), "upcoming", None, None, det.get("scheduledStartTime"), stamp)
+                    self._upsert_stream(vid, key, sn.get("title"), "upcoming", None, None, det.get("scheduledStartTime"), stamp,
+                                        thumbnail_url(sn), None)
                 else:
                     self.ext._run("DELETE FROM youtube_streams WHERE video_id=?", (vid,), write=True)   # ended
         for vid in set(tracked) - seen:
             self.ext._run("DELETE FROM youtube_streams WHERE video_id=?", (vid,), write=True)           # removed / private
         return live
 
-    def _upsert_stream(self, vid, key, title, state, viewers, started, scheduled, stamp) -> None:
+    def _upsert_stream(self, vid, key, title, state, viewers, started, scheduled, stamp, thumbnail=None, views=None) -> None:
         self.ext._run(
-            "INSERT INTO youtube_streams (video_id, channel_key, title, state, viewers, started_at, scheduled_at, discovered_at, polled_at) "
-            "VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(video_id) DO UPDATE SET title=excluded.title, state=excluded.state, "
-            "viewers=excluded.viewers, started_at=COALESCE(excluded.started_at, youtube_streams.started_at), "
-            "scheduled_at=excluded.scheduled_at, polled_at=excluded.polled_at",
-            (vid, key, (title or "")[:200], state, viewers, started, scheduled, stamp, stamp), write=True)
+            "INSERT INTO youtube_streams (video_id, channel_key, title, state, viewers, started_at, scheduled_at, discovered_at, polled_at, "
+            "thumbnail_url, view_count) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(video_id) DO UPDATE SET title=excluded.title, "
+            "state=excluded.state, viewers=excluded.viewers, started_at=COALESCE(excluded.started_at, youtube_streams.started_at), "
+            "scheduled_at=excluded.scheduled_at, polled_at=excluded.polled_at, thumbnail_url=excluded.thumbnail_url, view_count=excluded.view_count",
+            (vid, key, (title or "")[:200], state, viewers, started, scheduled, stamp, stamp, thumbnail, views), write=True)
 
     def _rollup(self, live: dict[str, list[dict]], now: datetime) -> None:
         stamp, day = iso(now), now.astimezone(zone(self.settings.timezone)).date().isoformat()
@@ -349,44 +408,63 @@ class YouTubeLive:
     # -- reads ---------------------------------------------------------------------------------
     def live(self) -> dict:
         s, now = self.settings, self.clock()
-        rows = self.ext._run("SELECT * FROM youtube_streams WHERE state='live' ORDER BY viewers DESC")
-        by_chan: dict[str, list[dict]] = {}
+        rows = self.ext._run("SELECT * FROM youtube_streams ORDER BY viewers DESC")
+        live_by: dict[str, list[dict]] = {}
+        upcoming_by: dict[str, list[dict]] = {}
         for r in rows:
-            by_chan.setdefault(r["channel_key"], []).append(r)
-        polled = max((r["polled_at"] for r in self.ext._run("SELECT polled_at FROM youtube_streams")), default=None)
+            (live_by if r["state"] == "live" else upcoming_by).setdefault(r["channel_key"], []).append(r)
+        polled = max((r["polled_at"] for r in rows), default=None)
         row = self.book.row(self.pid)
-        ever_polled = bool(row and row["last_success_at"])           # "no livestream" is only true once a poll has succeeded
+        last_state = row["state"] if row else None
+        last_ok = row["last_success_at"] if row else None
+        last_attempt = row["last_attempt_at"] if row else None
+        ok_age = age_seconds(last_ok, now)
+        stale_after = max(300, 5 * s.youtube_poll_seconds)
+        failed = last_state in FAILURE_STATUS
         out = []
         for c in self._channels():
-            streams = by_chan.get(c["key"], [])
-            hidden = [st for st in streams if st["viewers"] is None]
+            streams = live_by.get(c["key"], [])
+            upcoming = upcoming_by.get(c["key"], [])
             counted = [st["viewers"] for st in streams if st["viewers"] is not None]
-            if not s.youtube_enabled:
-                state, msg = "provider_disabled", "YouTube is switched off."
-            elif not s.youtube_api_key:
-                state, msg = "api_key_required", "YOUTUBE_API_KEY is not set."
-            elif not ever_polled:
-                state, msg = ("synchronising", "Polling YouTube for the first time.") if self.book.is_syncing(self.pid) else ("connecting", "Waiting for the first YouTube poll.")
-            elif not c.get("channel_id") or not c.get("verified"):
-                state, msg = "connection_failed", c.get("note") or "Channel identity could not be verified."
-            elif streams:
-                state, msg = "connected", (f"{len(streams)} live stream{'s' if len(streams) != 1 else ''}"
-                                           + (f"; viewer count hidden on {len(hidden)}" if hidden else ""))
-            else:
-                state, msg = "no_active_livestream", "No livestream is broadcasting right now."
-            logo = platform.logo(s, c["domain"])
-            out.append({"key": c["key"], "name": c["name"], "handle": c["handle"], "domain": c["domain"], "logo": logo,
+            status = channel_status(enabled=s.youtube_enabled, has_key=bool(s.youtube_api_key),
+                                    verified=bool(c.get("channel_id") and c.get("verified")), last_state=last_state,
+                                    last_success_age=ok_age, stale_after=stale_after,
+                                    live_viewers=[st["viewers"] for st in streams], upcoming=len(upcoming))
+            if status == "pending" and self.book.is_syncing(self.pid):
+                status = "synchronising"
+            # Last-known data after a failure or when old is still returned, but flagged: it is never presented as current.
+            is_stale = status == "stale" or failed
+            hidden = [st for st in streams if st["viewers"] is None]
+            msg = {"live": f"{len(streams)} live stream{'s' if len(streams) != 1 else ''}",
+                   "viewers_unavailable": "Live, but the concurrent viewer count is hidden by the broadcaster",
+                   "scheduled": "Not live now; a broadcast is scheduled", "not_live": "No livestream is broadcasting right now.",
+                   "api_key_missing": "YOUTUBE_API_KEY is not set on the server.", "disabled": "YouTube is switched off.",
+                   "quota_exceeded": "YouTube API quota reached; status unknown until it resets.",
+                   "api_error": "YouTube rejected the API key; status unknown.",
+                   "connection_error": "Could not reach YouTube; status unknown.",
+                   "stale": "The last successful check is too old to show as current.",
+                   "unverified": c.get("note") or "Channel identity could not be verified.",
+                   "pending": "Waiting for the first YouTube poll.", "synchronising": "Polling YouTube for the first time."}[status]
+            if status == "live" and hidden:
+                msg += f"; viewer count hidden on {len(hidden)}"
+            out.append({"key": c["key"], "name": c["name"], "handle": c["handle"], "domain": c["domain"], "logo": platform.logo(s, c["domain"]),
                         "channel_id": c.get("channel_id"), "verified": bool(c.get("verified")),
                         "url": f"https://www.youtube.com/channel/{c['channel_id']}" if c.get("channel_id") else None,
-                        "state": state, "message": msg,
+                        "status": status, "state": _legacy_state(status), "message": msg, "stale": is_stale,
+                        "last_checked": polled or last_attempt, "last_successful_check": last_ok,
                         "total_viewers": sum(counted) if counted else None, "stream_count": len(streams),
-                        "streams": [{"video_id": st["video_id"], "title": st["title"], "viewers": st["viewers"], "started_at": st["started_at"],
-                                     "url": f"https://www.youtube.com/watch?v={st['video_id']}"} for st in streams]})
+                        "streams": [{"video_id": st["video_id"], "title": st["title"], "viewers": st["viewers"],
+                                     "viewers_available": st["viewers"] is not None, "started_at": st["started_at"],
+                                     "thumbnail_url": st.get("thumbnail_url"), "total_views": st.get("view_count"),
+                                     "url": f"https://www.youtube.com/watch?v={st['video_id']}"} for st in streams],
+                        "scheduled": [{"video_id": st["video_id"], "title": st["title"], "scheduled_at": st["scheduled_at"],
+                                       "thumbnail_url": st.get("thumbnail_url"), "url": f"https://www.youtube.com/watch?v={st['video_id']}"}
+                                      for st in upcoming]})
         used = self.quota_used(now)
         return {"source": "YouTube Data API v3", "classification": "Platform-reported livestream viewers",
                 "measurement_type": "Concurrent viewers of individual YouTube livestreams (platform-reported)",
                 "refresh_frequency": f"Server polls every {s.youtube_poll_seconds}s; dashboard refreshes every 30s",
-                "not_audience_note": NOTE, "polled_at": polled, "channels": out,
+                "not_audience_note": NOTE, "polled_at": polled, "last_successful_poll": last_ok, "channels": out,
                 "quota": {"used": used, "limit": s.youtube_daily_quota, "guard_at": int(s.youtube_daily_quota * QUOTA_CEILING),
                           "resets_at": iso(next_quota_reset(now)), "unit": "API quota units (Pacific-day)"},
                 "attribution": "Livestream data via YouTube API Services (https://www.youtube.com/t/terms; https://policies.google.com/privacy)."}

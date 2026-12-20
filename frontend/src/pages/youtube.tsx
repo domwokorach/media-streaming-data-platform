@@ -1,50 +1,79 @@
-import { EyeIcon, RadioIcon, TimerIcon, ZapIcon } from "lucide-react"
+import { EyeIcon, ExternalLinkIcon, RadioIcon, TimerIcon, ZapIcon } from "lucide-react"
 import { BarTrend, TrendChart } from "@/components/charts"
+import { BrandMark } from "@/components/brand"
 import { Load } from "@/components/load"
 import { MetricTile } from "@/components/metric-tile"
+import { Freshness, YtStatusBadge } from "@/components/status"
 import { Note, PageHead } from "@/components/states"
 import { Badge } from "@/components/reui/badge"
 import { Card } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
 import { useApi } from "@/lib/api"
 import { compact, fmt, londonDateTime } from "@/lib/format"
-import type { YouTubeHistory } from "@/lib/types"
+import type { YouTubeHistory, YtLive, YtLiveChannel } from "@/lib/types"
 
-interface Live {
-  provider: { state: string; state_label?: string; message: string }; polled_at: string | null; not_audience_note: string; attribution: string
-  channels: { key: string; name: string; state: string; message?: string; total_viewers: number | null; stream_count: number; url?: string }[]
-  quota: { used: number; limit: number; guard_at: number; resets_at: string; unit: string }
+const FAILED = new Set(["quota_exceeded", "connection_error", "api_error", "api_key_missing", "disabled", "pending", "synchronising", "unverified"])
+
+function ChannelCard({ c }: { c: YtLiveChannel }) {
+  const s = c.streams[0], next = c.scheduled[0]
+  return (
+    <Card className="min-w-0 gap-3 p-4" aria-label={`${c.name} on YouTube`}>
+      <div className="flex min-w-0 items-center gap-3">
+        <BrandMark name={c.name} logo={c.logo} size={28} />
+        <h3 className="min-w-0 flex-1 text-base leading-tight font-semibold break-words">{c.name}</h3>
+        <YtStatusBadge status={c.status} />
+      </div>
+      {s?.thumbnail_url && (
+        <a href={s.url} target="_blank" rel="noreferrer noopener" className="block overflow-hidden rounded-md">
+          <img src={s.thumbnail_url} alt={`Thumbnail of live stream: ${s.title}`} loading="lazy" referrerPolicy="no-referrer" className="aspect-video w-full object-cover" />
+        </a>
+      )}
+      {c.streams.map((st) => (
+        <div key={st.video_id} className="grid gap-1 text-sm">
+          <a className="font-medium break-words underline-offset-2 hover:underline" href={st.url} target="_blank" rel="noreferrer noopener">{st.title}<ExternalLinkIcon className="ml-1 inline size-3" aria-label="opens YouTube" /></a>
+          <p className="text-muted-foreground text-xs">
+            {st.viewers_available ? <><span className="text-foreground font-semibold tabular-nums">{fmt(st.viewers)}</span> watching now</> : "Viewer count not public for this stream"}
+            {st.started_at ? ` · started ${londonDateTime(st.started_at)}` : ""}
+          </p>
+        </div>
+      ))}
+      {!s && next && <p className="text-sm">Next: <a className="underline-offset-2 hover:underline" href={next.url} target="_blank" rel="noreferrer noopener">{next.title}</a>{next.scheduled_at ? <span className="text-muted-foreground"> · {londonDateTime(next.scheduled_at)}</span> : null}</p>}
+      {!s && !next && <p className="text-muted-foreground text-sm">{c.message}</p>}
+      {c.stale && c.status !== "stale" && <Note tone="warn">The latest check failed, so this is the last known state and may be out of date.</Note>}
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-2">
+        <Freshness at={c.last_checked} label="Last checked" />
+        {c.url && <a className="text-muted-foreground text-xs underline-offset-2 hover:underline" href={c.url} target="_blank" rel="noreferrer noopener">Official channel</a>}
+      </div>
+    </Card>
+  )
 }
 
 export default function YouTube() {
-  const live = useApi<Live>("/analytics/youtube/live")
+  const live = useApi<YtLive>("/api/youtube/live")
   const hist = useApi<YouTubeHistory>("/analytics/youtube/history")
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
-      <PageHead title="YouTube Live" description="Concurrent viewers of official UK news livestreams. Platform-reported by YouTube; these are never UK television audience figures." />
+      <PageHead title="YouTube Live" description="Live status and concurrent viewers of official UK news channels on YouTube. Platform-reported, global viewers of individual streams: never UK television audience." />
       <Load state={live} rows={2}>{(l) => {
-        const on = l.provider.state === "connected"
-        const streams = l.channels.reduce((n, c) => n + c.stream_count, 0)
-        const viewers = on ? l.channels.reduce((n, c) => n + (c.total_viewers ?? 0), 0) : null
+        const failed = l.channels.some((c) => FAILED.has(c.status))
+        const known = l.channels.filter((c) => !FAILED.has(c.status) && c.status !== "stale")
+        const streams = known.reduce((n, c) => n + c.stream_count, 0)
+        const viewers = known.length && known.some((c) => c.total_viewers != null) ? known.reduce((n, c) => n + (c.total_viewers ?? 0), 0) : null
+        const worst = l.channels.find((c) => FAILED.has(c.status))
         return (
           <>
-            {!on && <Note tone="warn">{l.provider.message} Stored viewer counts are not shown as current figures while the provider is not connected.</Note>}
+            {failed && worst && <Note tone="warn">{worst.message} Channels whose status could not be checked are not shown as "Not live".</Note>}
             <section className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,220px),1fr))] gap-3">
-              <MetricTile icon={RadioIcon} label="Active livestreams" value={fmt(streams)} unavailable={!on} tone="destructive" sub="Streams currently live on the five channels" />
-              <MetricTile icon={EyeIcon} label="Concurrent viewers" value={compact(viewers)} unavailable={!on} tone="info" sub="Platform-reported; not UK TV audience" />
-              <MetricTile icon={TimerIcon} label="Last successful refresh" value={l.polled_at ? londonDateTime(l.polled_at) : "never"} unavailable={!l.polled_at} sub="Europe/London" />
+              <MetricTile icon={RadioIcon} label="Active livestreams" value={fmt(streams)} unavailable={!known.length} tone="destructive" sub="Streams live on channels that were checked successfully" />
+              <MetricTile icon={EyeIcon} label="Concurrent viewers" value={compact(viewers)} unavailable={viewers == null} tone="info" sub="Platform-reported; not UK TV audience" />
+              <MetricTile icon={TimerIcon} label="Last successful check" value={l.last_successful_poll ? londonDateTime(l.last_successful_poll) : "never"} unavailable={!l.last_successful_poll} sub="Europe/London" />
               <MetricTile icon={ZapIcon} label="API quota used" value={`${fmt(l.quota.used)} / ${fmt(l.quota.limit)}`} tone="warning" sub={l.quota.unit} badge={<Badge variant={l.quota.used >= l.quota.guard_at ? "warning-light" : "success-light"}>{Math.round((100 * l.quota.used) / l.quota.limit)}%</Badge>} />
             </section>
             <Progress value={(100 * l.quota.used) / l.quota.limit} aria-label="YouTube API quota used" className="max-w-md" />
-            <div className="grid gap-3 lg:grid-cols-2">
-              <BarTrend title="Viewing breakdown by broadcaster" description="Concurrent viewers right now" unit=" viewers" layout="horizontal" height={260} data={on ? l.channels.map((c) => ({ name: c.name, viewers: c.total_viewers })) : []} xKey="name"
-                series={[{ key: "viewers", label: "Concurrent viewers" }]} empty="Provider not connected: no current viewer figures" source={`${l.attribution} · platform-reported`} />
-              <Card className="min-w-0 p-4"><h3 className="mb-2 text-sm font-medium">Channels</h3>
-                <ul className="grid gap-2 text-sm">{l.channels.map((c) => (
-                  <li key={c.key} className="flex flex-wrap items-center justify-between gap-2"><span>{c.name}</span>
-                    <span className="flex items-center gap-2"><Badge variant={on && c.stream_count ? "success-light" : "outline"}>{on ? (c.stream_count ? `${c.stream_count} live` : "Not live") : "Unavailable"}</Badge><span className="w-16 text-right tabular-nums">{on ? compact(c.total_viewers) : "N/A"}</span></span></li>))}</ul>
-              </Card>
-            </div>
+            <section className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,300px),1fr))] gap-3">{l.channels.map((c) => <ChannelCard key={c.key} c={c} />)}</section>
+            <BarTrend title="Concurrent viewers by channel" description="Right now, channels checked successfully" unit=" viewers" layout="horizontal" height={240}
+              data={known.filter((c) => c.total_viewers != null).map((c) => ({ name: c.name, viewers: c.total_viewers }))} xKey="name" series={[{ key: "viewers", label: "Concurrent viewers" }]}
+              empty="No channel is live with a public viewer count" source={`${l.attribution} · platform-reported`} />
             <Note>{l.not_audience_note}</Note>
           </>
         )

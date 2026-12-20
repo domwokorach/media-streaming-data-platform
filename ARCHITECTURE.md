@@ -600,3 +600,20 @@ Recorded decisions: [ADR 0001: prefer managed Google Cloud services](docs/adr/00
 - **Supply chain:** no dependency lock files, Dependabot, CodeQL, image scanning, SBOM or signing; GitHub Actions are pinned by tag, not commit SHA.
 - **Runtime versions:** the API image uses Python 3.11 and the dashboard image 3.12; CI tests on 3.11.
 - **Process:** `master` has no branch protection; formatting with `ruff format` is not enforced.
+
+
+## Audience data layer (Barb, ONS, YouTube)
+
+```
+Barb weekly summary CSV --(admin import, validated)--> barb_weekly table --> services/tv/barb_weekly.py --+
+ONS Beta API --(lazy/scheduled refresh)--> population table -----------------------------------------------+--> services/tv/audience_api.py (/api/*)
+YouTube Data API v3 --(server polling, quota guard, retry/backoff)--> youtube_* tables --> youtube_live.py -+        |
+                                                                                                                      v
+                                        FastAPI on AWS Lambda / ECS behind the Vercel proxy  -->  React dashboard (Audience, Population, YouTube Live)
+```
+
+- `change.py` holds the pure maths (percentage change, comparability, minutes-to-hours); it has no I/O and is unit-tested.
+- Barb, ONS and YouTube remain separate datasets with their own classification. They are never summed or silently compared.
+- `/api/sources/status` and `/api/v1/providers` expose per-source state, last success and age for monitoring; `/healthz` is the liveness probe.
+- YouTube failures are retried with exponential backoff (2 retries, max 8 s); quota use is persisted and polling pauses at 90 % of the daily allowance.
+- Known limit: SQLite on Lambda is ephemeral, so Barb imports need a durable backend. ONS data is only as new as the newest all-nations edition in the ONS Beta API.

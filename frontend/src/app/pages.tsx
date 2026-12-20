@@ -11,6 +11,7 @@ export const PAGE_LOADERS: Record<string, Loader> = {
   weekly: () => import("../pages/analytics-series").then((m) => ({ default: m.Weekly })),
   monthly: () => import("../pages/analytics-series").then((m) => ({ default: m.Monthly })),
   yearly: () => import("../pages/analytics-series").then((m) => ({ default: m.Yearly })),
+  "barb-audience": () => import("../pages/audience"),
   population: () => import("../pages/population"),
   channels: () => channels().then((m) => ({ default: m.Channels })),
   "uk-tv": () => import("../pages/uk-tv"),

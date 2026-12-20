@@ -22,14 +22,14 @@ beforeEach(() => {
 describe("navigation model", () => {
   it("contains every required entry in the required groups and order", () => {
     expect(NAV.map((g) => g.label)).toEqual(["Analytics", "Platform Engineering", "Administration"])
-    expect(NAV[0].items.map((i) => i.label)).toEqual(["Overview", "Weekly Analytics", "Monthly Analytics", "Yearly Analytics", "Population and Audience", "Television Channels", "UK Television", "Streaming Platforms", "YouTube Live", "Netflix Top 10", "Reported UK Viewing", "Programme Catalogue", "TV Schedule", "News"])
+    expect(NAV[0].items.map((i) => i.label)).toEqual(["Overview", "Weekly Analytics", "Monthly Analytics", "Yearly Analytics", "UK Audience (Barb)", "Population and Audience", "Television Channels", "UK Television", "Streaming Platforms", "YouTube Live", "Netflix Top 10", "Reported UK Viewing", "Programme Catalogue", "TV Schedule", "News"])
     expect(NAV[1].items.map((i) => i.label)).toEqual(["Data Catalogue", "Data Products", "Data Pipelines", "API Monitoring", "Data Quality", "Infrastructure", "Deployment History", "System Health"])
     expect(NAV[2].items.map((i) => i.label)).toEqual(["Settings", "Documentation", "Theme Preferences"])
   })
   it("keeps route ids unique and restricted pages protected", () => {
     const ids = ALL().map((r) => r.id); expect(new Set(ids).size).toBe(ids.length)
     expect(findRoute("infrastructure")?.access).toBe("admin"); expect(findRoute("deployments")?.access).toBe("operator"); expect(findRoute("overview")?.access).toBeUndefined()
-    for (const old of ["overview", "weekly", "monthly", "yearly", "population", "channels", "uk-tv", "streaming", "youtube", "schedule", "news", "catalogue", "reported-audience", "data-catalogue", "data-products", "pipelines", "monitoring", "quality", "infrastructure", "deployments", "health", "settings", "docs", "theme", "programme", "episode", "person"]) expect(findRoute(old), old).toBeTruthy()
+    for (const old of ["overview", "weekly", "monthly", "yearly", "barb-audience", "population", "channels", "uk-tv", "streaming", "youtube", "schedule", "news", "catalogue", "reported-audience", "data-catalogue", "data-products", "pipelines", "monitoring", "quality", "infrastructure", "deployments", "health", "settings", "docs", "theme", "programme", "episode", "person"]) expect(findRoute(old), old).toBeTruthy()
   })
 })
 

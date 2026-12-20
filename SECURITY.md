@@ -270,3 +270,12 @@ No GDPR, ISO 27001, SOC 2 or other compliance or certification is claimed.
 - Terraform state is local and unencrypted beyond the file system.
 - `.dockerignore` lacks `*.tfplan` and credential-file patterns (defence in depth).
 - No independent security review or penetration test has been carried out.
+
+
+## Audience and YouTube integrations
+
+- `YOUTUBE_API_KEY` is read only on the server, sent only to `googleapis.com`, never logged and never returned (tests assert this). Restrict the key to the YouTube Data API v3 in Google Cloud.
+- `POST /api/audience/import` requires the admin role, caps the body at 2 MB, validates every parameter, and uses parameterised SQL only.
+- Barb's site is not scraped and no undocumented endpoint is called. Review Barb's terms before redistributing imported figures publicly.
+- YouTube thumbnails are accepted only from `i.ytimg.com` and the page CSP allows only that host for them; external links use `rel="noreferrer noopener"`.
+- Missing or failed data is reported as such (`null`, `unavailable`, explicit status); no figure is estimated, simulated or defaulted to zero.

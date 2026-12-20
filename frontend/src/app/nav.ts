@@ -9,6 +9,7 @@ export const NAV: NavGroup[] = [
     { id: "weekly", label: "Weekly Analytics", icon: "view_week" },
     { id: "monthly", label: "Monthly Analytics", icon: "calendar_view_month" },
     { id: "yearly", label: "Yearly Analytics", icon: "insights" },
+    { id: "barb-audience", label: "UK Audience (Barb)", icon: "monitoring" },
     { id: "population", label: "Population and Audience", icon: "public" },
     { id: "channels", label: "Television Channels", icon: "live_tv", bottom: true },
     { id: "uk-tv", label: "UK Television", icon: "tv" },

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react"
 
-/** Only same-origin, relative /api/v1 paths are ever requested; no secret or key is read or sent from this bundle. */
+/** Only same-origin, relative /api paths are ever requested; no secret or key is read or sent from this bundle. */
 const BASE = "/api/v1"
+/** Paths already starting with /api/ (the audience routes) are used as given; everything else is under /api/v1. */
+const url = (path: string) => (path.startsWith("/api/") ? path : BASE + path)
 const TTL_MS = 30_000
 
 export class ApiError extends Error {
@@ -24,7 +26,7 @@ export function qs(params: Record<string, string | number | boolean | null | und
 }
 
 async function request<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const res = await fetch(BASE + path, { headers: { Accept: "application/json" }, signal })
+  const res = await fetch(url(path), { headers: { Accept: "application/json" }, signal })
   if (!res.ok) {
     let detail = res.statusText
     try {

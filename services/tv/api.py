@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from . import audience, platform, public_audience, tvmaze_api
+from . import audience, audience_api, platform, public_audience, tvmaze_api
 from . import brands as brand_registry
 from . import service as service_mod
 from .analytics import NATIONS, Q
@@ -568,12 +568,15 @@ def install(app: FastAPI, service: TVService | None = None) -> None:
         return response
 
     app.include_router(router)
+    app.include_router(audience_api.router)
 
 
 def csp_for(request: Request) -> str:
-    """CSP, widened to the logo CDN only when logos are configured."""
+    """CSP, widened to the YouTube thumbnail host and, only when logos are configured, the logo CDN."""
     st = getattr(request.app.state, "tv", None)
     s = getattr(st, "settings", None)
+    hosts = ["https://static.tvmaze.com"]
     if s is not None and brand_registry.enabled(s):
-        return CSP_BASE.replace("https://static.tvmaze.com", f"https://static.tvmaze.com https://{brand_registry.api_host(s)}")
-    return CSP_BASE
+        hosts.append(f"https://{brand_registry.api_host(s)}")
+    hosts.append("https://i.ytimg.com")
+    return CSP_BASE.replace("https://static.tvmaze.com", " ".join(hosts))

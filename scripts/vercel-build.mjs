@@ -29,7 +29,7 @@ export function parseOrigin(raw) {
 export function csp(logoHost) {
   const logo = logoHost && /^[a-z0-9.-]+$/i.test(logoHost) ? ` https://${logoHost}` : ""
   return "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
-    + `img-src 'self' data: https://static.tvmaze.com${logo}; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'`
+    + `img-src 'self' data: https://static.tvmaze.com https://i.ytimg.com${logo}; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'`
 }
 
 export function buildConfig(origin, logoHost) {

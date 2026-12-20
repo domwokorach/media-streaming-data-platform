@@ -63,8 +63,25 @@ class Ext:
         db = cm.__enter__()
         if not self._ready:
             db.executescript(SCHEMA)
+            self._migrate(db)
             self._ready = True
         return cm, db
+
+    @staticmethod
+    def _migrate(db) -> None:
+        """Additive column migrations for tables created by earlier versions (never drops or rewrites data)."""
+        have = {r[1] for r in db.execute("PRAGMA table_info(youtube_streams)")}
+        for col, typ in (("thumbnail_url", "TEXT"), ("view_count", "INTEGER")):
+            if col not in have:
+                db.execute(f"ALTER TABLE youtube_streams ADD COLUMN {col} {typ}")  # nosec B608 - fixed column names
+
+    def _ensure_barb(self) -> None:
+        from . import barb_weekly
+        cm, db = self._conn()
+        try:
+            db.executescript(barb_weekly.SCHEMA)
+        finally:
+            cm.__exit__(None, None, None)
 
     def _run(self, sql: str, params=(), many=False, write=False):
         cm, db = self._conn()

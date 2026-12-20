@@ -85,3 +85,36 @@ export interface Monitoring {
   status_codes: Record<string, number>; coverage: { first: string | null; last: string | null; complete: number; failed: number }
 }
 export interface Range1 { range: Range; timezone: string }
+
+/** /api/audience, /api/audience/history, /api/viewing-hours, /api/population, /api/youtube/live, /api/sources/status */
+export interface Change { current: number | null; previous: number | null; absolute_change: number | null; percent_change: number | null; direction: "up" | "down" | "flat" | "unavailable"; reason: string | null }
+export interface BarbPeriod { type: string; start: string; end: string; days: number; basis: string; universe: string; universe_size: number | null }
+export interface BarbBroadcaster { id: string; name: string; domain: string; share_pct: number | null; share_method: string | null; reach_thousands: number | null; reach_pct: number | null; avg_daily_minutes: number | null; channels: string[]; change: { share_pct: Change; reach_thousands: Change } }
+export interface BarbChannel { channel: string; family: string | null; reach_thousands: number | null; reach_pct: number | null; share_pct: number | null; avg_daily_minutes: number | null; change: { reach_thousands: Change; share_pct: Change; avg_daily_minutes: Change } }
+export interface BarbAudience {
+  available: boolean; reason?: string; source: string; source_url: string; classification: string; last_updated: string | null
+  period: BarbPeriod | null; previous_period?: BarbPeriod | null; missing_previous?: string | null; comparison_note?: string | null
+  channels: BarbChannel[]; broadcasters: BarbBroadcaster[]; total_reach: { thousands: number | null; pct: number | null; channel: string } | null
+}
+export interface BarbHistory { available: boolean; period_type: string; labels?: string[]; series: { id: string; name: string; share_pct: (number | null)[]; reach_thousands: (number | null)[] }[]; gaps?: string[]; note?: string }
+export interface ViewingHours {
+  available: boolean; reason?: string; period?: BarbPeriod; minutes_basis?: string; aggregate_note: string | null; conversion?: string
+  channels: { channel: string; family: string | null; avg_daily_minutes: number | null; avg_daily_hours: number | null; avg_weekly_hours: number | null; aggregate_hours: number | null }[]
+  broadcasters: { id: string; name: string; avg_daily_hours: number | null; avg_weekly_hours: number | null; note: string | null }[]
+  history: { period_start: string; avg_daily_hours: number | null; avg_weekly_hours: number | null }[]
+}
+export interface PopulationAudience {
+  population: { available: boolean; reason?: string; total?: number; year?: number; reference_date?: string; source?: string; dataset?: string; fetched_at?: string; source_url?: string }
+  audience_universe: { label: string; size: number | null; basis: string } | null
+  measured_audience: { period: { start: string; end: string; type: string }; reach_thousands: number | null; reach_pct: number | null; channel: string | null; reach_pct_basis: string } | null
+  comparison: { comparable: boolean; note: string }; last_updated: { population: string | null; audience: string | null }
+}
+export type YtStatus = "live" | "not_live" | "scheduled" | "viewers_unavailable" | "api_key_missing" | "quota_exceeded" | "connection_error" | "api_error" | "stale" | "unverified" | "disabled" | "pending" | "synchronising"
+export interface YtLiveChannel {
+  key: string; name: string; domain: string; logo: { url: string } | null; channel_id: string | null; url: string | null; status: YtStatus; message: string; stale: boolean
+  last_checked: string | null; last_successful_check: string | null; total_viewers: number | null; stream_count: number
+  streams: { video_id: string; title: string; viewers: number | null; viewers_available: boolean; started_at: string | null; thumbnail_url: string | null; url: string }[]
+  scheduled: { video_id: string; title: string; scheduled_at: string | null; thumbnail_url: string | null; url: string }[]
+}
+export interface YtLive { source: string; not_audience_note: string; attribution: string; polled_at: string | null; last_successful_poll: string | null; channels: YtLiveChannel[]; quota: { used: number; limit: number; guard_at: number; resets_at: string; unit: string } }
+export interface SourcesStatus { generated_at: string; sources: { id: string; name: string; state: string; state_label?: string; severity?: string; message: string; last_success_at: string | null; age_seconds?: number | null; refresh_frequency: string; classification: string }[]; barb: { imported: boolean; last_updated: string | null; latest_period: string | null; source_url: string } }

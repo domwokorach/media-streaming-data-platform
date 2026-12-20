@@ -525,6 +525,44 @@ UK Television, Streaming Platforms, TV Schedule, Programme Catalogue, Audience A
   guidelines before enabling on a public deployment. The CSP allows `cdn.brandfetch.io` only when this is enabled.
 * Full endpoint list: [docs/uk-tv-api.md](docs/uk-tv-api.md).
 
+## Audience, viewing hours and YouTube live (Barb / ONS / YouTube)
+
+New read routes (public when `DASHBOARD_PUBLIC=true`): `GET /api/audience`, `/api/audience/history`, `/api/viewing-hours`, `/api/population`,
+`/api/youtube/live`, `/api/sources/status`, and the existing `GET /healthz`. `POST /api/audience/import` is admin-only.
+
+| Dataset | Source | How it arrives | Status without data |
+| --- | --- | --- | --- |
+| UK TV audience, broadcaster share, viewing minutes | [Barb weekly viewing summary](https://www.barb.co.uk/viewing-data/weekly-viewing-summary-new/) | Authorised CSV import (no public API; the site is not scraped) | `available: false`, UI shows an empty state |
+| UK population | ONS mid-year estimates (Beta API, newest edition covering all four nations) | Lazy refresh + `POST /api/v1/ingestion/population/refresh` | `available: false` |
+| Live news viewers | YouTube Data API v3 (`search.list` `eventType=live`, `videos.list` `snippet,liveStreamingDetails,statistics`) | Server-side polling, quota-guarded | Explicit status (see below) |
+| Schedules and metadata | TVmaze | Scheduled ingestion | Unchanged; TVmaze ratings are never audience |
+
+**Importing Barb data.** Download the CSV from the Barb page, then (admin key):
+
+```bash
+curl -X POST "$API/api/audience/import?period_type=week&period_start=2026-12-07&basis=C7%20TV%20Set%20(As%20Broadcast)&universe=UK%20TV%20Households&reach_unit=thousands&minutes_basis=per_person&universe_size=NNNN" \
+  -H "X-API-Key: $ADMIN_API_KEY" --data-binary @weekly-viewing-summary.csv
+```
+
+You supply what the page states beside the table: the Monday the period starts, the basis, the universe name, whether reach is in
+`thousands`, `percent` or `people`, whether minutes are `per_person` or `per_viewer`, and (optionally) the universe size. A CSV with both
+the weekly and four-week column groups stores the group named by `period_type`. Blank, `-`, `*` and `n/a` cells stay missing; they are
+never stored as zero. Persistence follows `SQLITE_PATH`: on Lambda (`/tmp`) imported data does not survive a cold start, so run the import against a
+durable backend (ECS with a volume, or local) for a persistent deployment.
+
+**Rules enforced in code** (`services/tv/change.py`, `services/tv/barb_weekly.py`, tests in `tests/test_barb_weekly.py`):
+
+- Change = `((current - previous) / previous) * 100`; absolute change alongside; `None`, NaN or a zero previous value give no percentage and a stated reason.
+- Only like-for-like periods are compared (same type, length, basis and universe); otherwise change is `unavailable` with the reason.
+- Hours = minutes / 60; weekly = daily x 7. Aggregate viewing hours need per-person minutes and the matching universe size, otherwise they are `null`.
+- Reach is never summed across channels. A broadcaster's share is the sum of its channels only when every channel has a published share.
+- ONS population and Barb's universe are returned separately; reach % is relative to the universe Barb states, never the ONS total.
+
+**YouTube channel status** (`status` on each channel of `/api/youtube/live`): `live`, `viewers_unavailable`, `scheduled`, `not_live`,
+`stale`, `api_key_missing`, `quota_exceeded`, `api_error`, `connection_error`, `unverified`, `disabled`. `not_live` is returned only when the
+latest poll succeeded and is recent; a failed or old poll can never produce it. Channel IDs are resolved by handle and verified (country `GB`)
+before use. Discovery uses a cheap uploads-playlist check plus a cached `search.list`; viewer counts are refreshed in 50-ID batches.
+
 ## Application endpoints
 
 These paths were checked against `services/ingestion/main.py` and `dashboard/app.py`.
