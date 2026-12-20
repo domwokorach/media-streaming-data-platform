@@ -17,6 +17,11 @@ Parameters:
     NoEcho: true
     Default: ""
     Description: Enables POST /api/v1/ingestion/refresh (operator role). Empty keeps those routes closed (fail closed).
+  ScheduleArchiveKey:
+    Type: String
+    NoEcho: true
+    Default: ""
+    Description: Shared secret that opens only /api/v1/ingestion/s3/schedule, so Vercel can use the S3 schedule archive without AWS credentials. Empty leaves it to operator keys.
   AdminApiKey:
     Type: String
     NoEcho: true
@@ -136,6 +141,7 @@ Resources:
           OPERATOR_API_KEY: !Ref OperatorApiKey
           ADMIN_API_KEY: !Ref AdminApiKey
           CRON_SECRET: !Ref CronSecret
+          SCHEDULE_ARCHIVE_KEY: !Ref ScheduleArchiveKey
           SCHEDULE_ARCHIVE_S3_BUCKET: !Ref OfcomBucket
           OFCOM_S3_BUCKET: !Ref OfcomBucket
           OFCOM_AWS_REGION: eu-west-2

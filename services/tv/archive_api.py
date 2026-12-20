@@ -5,7 +5,7 @@ from datetime import date
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from .security import require
+from .security import _extract, _match, require
 
 router = APIRouter(prefix="/ingestion/s3/schedule", tags=["ingestion"])
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -26,6 +26,14 @@ class Slices(BaseModel):
     slices: list[Slice] = Field(max_length=40)
 
 
+def _authorise(request: Request) -> None:
+    """The dedicated archive key opens only these routes; an operator or admin key also works."""
+    settings = request.app.state.tv.settings
+    if _match(_extract(request), settings.schedule_archive_key):
+        return
+    require(request, settings, "operator")
+
+
 def _archive(request: Request):
     archive = request.app.state.tv.pipeline.archive
     if not hasattr(archive, "bucket"):          # only the host that owns the S3 role serves it; an HTTP client must not loop back
@@ -35,7 +43,7 @@ def _archive(request: Request):
 
 @router.get("", summary="Archived schedule days in a window of at most 14 days (operator)")
 def read(request: Request, response: Response, date_from: str, date_to: str) -> dict:
-    require(request, request.app.state.tv.settings, "operator")
+    _authorise(request)
     response.headers["Cache-Control"] = "no-store"
     if not (_DATE.match(date_from) and _DATE.match(date_to)):
         raise HTTPException(422, "dates must be YYYY-MM-DD")
@@ -46,5 +54,5 @@ def read(request: Request, response: Response, date_from: str, date_to: str) -> 
 
 @router.post("", summary="Archive fetched schedule days (operator)")
 def write(request: Request, body: Slices) -> dict:
-    require(request, request.app.state.tv.settings, "operator")
+    _authorise(request)
     return {"written": _archive(request).write_schedule_slices([s.model_dump() for s in body.slices])}

@@ -94,6 +94,7 @@ class Settings:
     admin_api_key: str = field(default="", repr=False)
     operator_api_key: str = field(default="", repr=False)
     cron_secret: str = field(default="", repr=False)
+    schedule_archive_key: str = field(default="", repr=False)   # opens only the archive routes; shared by the hosts that use the archive
     youtube_api_key: str = field(default="", repr=False)
     bigquery_credentials_json: str = field(default="", repr=False)   # service-account key JSON; only for hosts without ADC (e.g. Vercel)
     updates_max_refresh: int = 25               # entities re-fetched per /updates sync run (the rest stay queued)
@@ -154,4 +155,5 @@ class Settings:
             admin_api_key=_env("ADMIN_API_KEY", ""),
             operator_api_key=_env("OPERATOR_API_KEY", ""),
             cron_secret=_env("CRON_SECRET", ""),
+            schedule_archive_key=_env("SCHEDULE_ARCHIVE_KEY", "").strip(),
         )

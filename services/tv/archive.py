@@ -49,7 +49,7 @@ class S3ScheduleArchive:
 
 
 class HttpScheduleArchive:
-    """Archive reached through the backend that holds the S3 role (the Lambda Function URL), authenticated with the operator key.
+    """Archive reached through the backend that holds the S3 role (the Lambda Function URL), authenticated with a dedicated archive key.
 
     Vercel has no AWS credentials by design; this keeps it that way. Reads and writes are chunked to stay inside the 4.5 MB
     request/response limit of serverless functions.
@@ -59,7 +59,7 @@ class HttpScheduleArchive:
 
     def __init__(self, origin: str, api_key: str, opener=None, timeout: float = 25):
         if not origin.startswith("https://") or not api_key:
-            raise ValueError("SCHEDULE_ARCHIVE_URL must be https and an operator key must be set")
+            raise ValueError("SCHEDULE_ARCHIVE_URL must be https and a key must be set")
         self.origin, self.api_key, self.timeout = origin.rstrip("/"), api_key, timeout
         self._open = opener or self._urlopen
 
@@ -94,7 +94,7 @@ class HttpScheduleArchive:
 def build_archive(settings):
     try:
         if settings.schedule_archive_url:
-            return HttpScheduleArchive(settings.schedule_archive_url, settings.operator_api_key)
+            return HttpScheduleArchive(settings.schedule_archive_url, settings.schedule_archive_key)
     except Exception as exc:
         log.warning("schedule_archive_unavailable", extra={"error": type(exc).__name__})
         return None
