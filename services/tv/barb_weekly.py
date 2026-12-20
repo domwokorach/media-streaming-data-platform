@@ -256,7 +256,9 @@ def audience(ext: Ext, period_type: str = "week", start: str | None = None) -> d
         pb = prev_b.get(b["id"], {})
         brs.append({**b, "change": {"share_pct": change.compare(b["share_pct"], pb.get("share_pct"), comparable=ok or not prev, incomparable_reason=why),
                                     "reach_thousands": change.compare(b["reach_thousands"], pb.get("reach_thousands"), comparable=ok or not prev, incomparable_reason=why)}})
-    total_row = next((r for r in rows if re.match(r"^(total|all)\b.*\b(tv|viewing|channels)\b", r["channel"], re.I)), None)
+    # The all-TV total is the file's own "Total TV" row. Never an "All <network> (TV sets)" row: those are per-network and also match a loose pattern.
+    total_row = next((r for r in rows if re.fullmatch(r"total\s+tv", r["channel"].strip(), re.I)), None) \
+        or next((r for r in rows if re.match(r"^total\b.*\b(tv|viewing|channels)\b", r["channel"], re.I)), None)
     return {**base, "available": True, "period": _period_block(cur),
             "previous_period": _period_block(prev) if prev else None, "comparison_note": None if (ok or not prev) else why or None,
             "missing_previous": None if prev else why, "channels": channels, "broadcasters": brs,

@@ -91,6 +91,15 @@ def test_status_is_not_awaiting_dates_once_a_sidecar_exists_or_the_file_is_impor
     assert b.import_now()["status"] == "imported" and b.status()["state"] == "imported"
 
 
+def test_total_reach_is_the_files_total_tv_row_never_an_all_network_row(tmp_path):
+    """Regression: a per-network row such as 'All A+E Networks UK (TV sets)' must not be taken as the all-TV total (it was, on the real export)."""
+    csv_text = barb_csv().decode().replace('"Total TV"', '"All A+E Networks UK (TV sets)","100","10.00","1.00",="2:00"\r\n"Total TV"', 1)
+    b, fake, tv = make_barb(tmp_path, {BARB_KEY: csv_text.encode()})
+    assert b.import_now(START)["status"] == "imported"
+    total = barb_weekly.audience(tv.ext, "four_week")["total_reach"]
+    assert total["channel"] == "Total TV" and total["pct"] == 90.0 and total["thousands"] == 900.0
+
+
 def test_period_start_must_be_a_monday_and_the_upload_time_is_not_a_period(tmp_path):
     b, *_ = make_barb(tmp_path)
     r = b.import_now(date(2026, 11, 3))
