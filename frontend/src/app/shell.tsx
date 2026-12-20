@@ -27,22 +27,37 @@ import { go, useRoute } from "./router"
 import { useTheme } from "./theme"
 
 const PERIOD_ROUTES = new Set(["overview", "weekly", "monthly", "yearly", "population", "channels", "uk-tv", "streaming", "netflix", "broadcasters", "workspace", "schedule"])
+const TABLET = "(min-width: 768px) and (max-width: 1023px)"
+const isTablet = () => typeof window !== "undefined" && window.matchMedia?.(TABLET).matches === true
 const hasKey = () => { try { return !!sessionStorage.getItem("api-key") } catch { return false } }
+
+const LOCK_TEXT = (it: NavItem) => `Restricted: requires ${it.access} access (an API key with the ${it.access} role).`
 
 function AppSidebar({ routeId }: { routeId: string }) {
   const { isMobile, setOpenMobile } = useSidebar()
+  useEffect(() => {          // navigation from anywhere else (search, links, back button) also closes the slide-out
+    const close = () => setOpenMobile(false)
+    window.addEventListener("hashchange", close)
+    return () => window.removeEventListener("hashchange", close)
+  }, [setOpenMobile])
   const link = (it: NavItem) => (
     <SidebarMenuItem key={it.id}>
-      <SidebarMenuButton isActive={routeId === it.id} tooltip={it.label} render={<a href={`#/${it.id}`} aria-current={routeId === it.id ? "page" : undefined} onClick={() => isMobile && setOpenMobile(false)} />}>
+      <SidebarMenuButton isActive={routeId === it.id} tooltip={it.access ? { children: <span>{it.label}<br /><span className="opacity-80">{LOCK_TEXT(it)}</span></span> } : it.label}
+        render={<a href={`#/${it.id}`} aria-current={routeId === it.id ? "page" : undefined} onClick={() => isMobile && setOpenMobile(false)} />}>
         <MIcon name={it.icon} className="text-[20px]" /><span>{it.label}</span>
-        {it.access && <MIcon name="lock" className="text-muted-foreground ml-auto text-[14px]" label={`Requires ${it.access} access`} />}
+        {it.access && (
+          <Tooltip>
+            <TooltipTrigger render={<span className="ml-auto inline-flex group-data-[collapsible=icon]:hidden" />}><MIcon name="lock" className="text-muted-foreground text-[14px]" label={`Requires ${it.access} access`} /></TooltipTrigger>
+            <TooltipContent side="right">{LOCK_TEXT(it)}</TooltipContent>
+          </Tooltip>
+        )}
       </SidebarMenuButton>
     </SidebarMenuItem>
   )
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader>
-        <a href="#/overview" className="flex items-center gap-2 rounded-md p-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="Media Streaming Data Platform, overview">
+        <a href="#/overview" className="hover:bg-sidebar-accent flex cursor-pointer items-center gap-2 rounded-lg p-1.5 transition-colors duration-150 ease-in-out outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="Media Streaming Data Platform, overview">
           <span className="bg-primary text-primary-foreground flex size-8 shrink-0 items-center justify-center rounded-lg"><MIcon name="monitoring" className="text-[20px]" /></span>
           <span className="grid min-w-0 text-left leading-tight group-data-[collapsible=icon]:hidden"><b className="truncate text-sm">Media Streaming</b><small className="text-muted-foreground truncate text-xs">Data Platform</small></span>
         </a>
@@ -148,8 +163,14 @@ function StaleNotice() {
 export function Shell(): ReactNode {
   const route = useRoute()
   const [searchOpen, setSearchOpen] = useState(false)
-  const [open, setOpen] = useState(() => { try { const v = localStorage.getItem("nav-collapsed"); return v == null ? innerWidth >= 1024 : v !== "1" } catch { return innerWidth >= 1024 } })
-  useEffect(() => { try { localStorage.setItem("nav-collapsed", open ? "0" : "1") } catch { /* ignore */ } }, [open])
+  const [open, setOpen] = useState(() => { if (isTablet()) return false; try { const v = localStorage.getItem("nav-collapsed"); return v == null ? innerWidth >= 1024 : v !== "1" } catch { return innerWidth >= 1024 } })
+  useEffect(() => { if (!isTablet()) { try { localStorage.setItem("nav-collapsed", open ? "0" : "1") } catch { /* ignore */ } } }, [open])
+  useEffect(() => {          // entering the tablet range (768-1023 px) returns to the compact icon rail; desktop keeps its saved choice
+    const mq = window.matchMedia(TABLET)
+    const on = () => { if (mq.matches) setOpen(false) }
+    mq.addEventListener("change", on)
+    return () => mq.removeEventListener("change", on)
+  }, [])
   useEffect(() => { document.getElementById("main")?.focus({ preventScroll: true }); const r = findRoute(route.id); document.title = `${r?.label ?? "Media Streaming"} · Media Streaming Data Platform` }, [route.id])
   useEffect(() => {      // automatic refresh of whatever is on screen; pauses while the tab is hidden
     const t = setInterval(() => { if (!document.hidden && !["settings", "docs", "theme"].includes(route.id)) window.dispatchEvent(new Event("msdp-refresh")) }, 120_000)
