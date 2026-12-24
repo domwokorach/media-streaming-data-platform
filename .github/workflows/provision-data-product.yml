@@ -133,7 +133,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -e . && python -m catalog scaffold "catalogue/products/$PRODUCT.yaml" --out . --force
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: tfplan
           path: infrastructure/products/${{ inputs.environment }}/${{ inputs.product }}
