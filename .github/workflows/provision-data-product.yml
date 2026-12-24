@@ -61,7 +61,7 @@ jobs:
             terraform -chdir="$root" init -backend=false -input=false
             terraform -chdir="$root" validate
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: rendered-terraform
           path: build/
@@ -108,7 +108,7 @@ jobs:
           terraform plan -input=false -lock-timeout=5m -out=tfplan
           terraform show -no-color tfplan > plan.txt
           { echo '### Terraform plan'; echo '```'; tail -n 40 plan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: tfplan
           path: infrastructure/products/${{ inputs.environment }}/${{ inputs.product }}/tfplan
